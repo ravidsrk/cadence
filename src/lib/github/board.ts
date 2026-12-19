@@ -1,4 +1,6 @@
 import { consistency } from "./insights.ts";
+import { METRIC_VERSION } from "./provenance.ts";
+import type { RankMovement } from "./snapshots.ts";
 import {
   isGithubFnError,
   type CalendarPayload,
@@ -7,14 +9,15 @@ import {
 } from "./types.ts";
 
 /**
- * The board is now a materialized index, not a hand-picked list: up to
- * BOARD_INDEX_MAX verified profiles live in board_profiles and /board pages
- * through them BOARD_PAGE_SIZE at a time. BOARD_MAX stays as the index-cap
- * alias so existing imports keep working.
+ * Storage admission has NO global hard cap (#12) — UI page size is decoupled
+ * from storage retention. BOARD_PAGE_SIZE defaults to 50 lightweight rows.
  */
-export const BOARD_INDEX_MAX = 10_000;
-export const BOARD_PAGE_SIZE = 100;
-export const BOARD_MAX = BOARD_INDEX_MAX;
+export const BOARD_PAGE_SIZE = 50;
+export const BOARD_UNLIMITED = true;
+/** Deprecated alias kept only for backwards compatibility (null = no hard cap). */
+export const BOARD_INDEX_MAX: number | null = null;
+export const BOARD_MAX: number | null = null;
+
 export const BOARD_SEEDS = [
   "ravidsrk",
   "torvalds",
@@ -33,6 +36,72 @@ export const BOARD_SEEDS = [
   "rauchg",
   "karpathy",
 ] as const;
+
+export const BOARD_COHORT_VERSION = "cohorts-v2";
+
+export type BoardCohortDef = {
+  id: string;
+  label: string;
+  shortLabel: string;
+  policy: string;
+};
+
+/**
+ * Documented server-ranked ecosystem cohorts (#14).
+ * Membership comes from multi-label public repository primary language evidence
+ * (NEVER per-language commit volume); accounts without observed repository
+ * languages are explicitly classified under `unknown`.
+ */
+export const BOARD_COHORTS: readonly BoardCohortDef[] = [
+  {
+    id: "",
+    label: "All indexed",
+    shortLabel: "All",
+    policy: "All eligible, non-suppressed indexed accounts.",
+  },
+  {
+    id: "typescript",
+    label: "TypeScript",
+    shortLabel: "TypeScript",
+    policy: "Indexed accounts with non-fork public repositories whose primary language is TypeScript.",
+  },
+  {
+    id: "python",
+    label: "Python",
+    shortLabel: "Python",
+    policy: "Indexed accounts with non-fork public repositories whose primary language is Python.",
+  },
+  {
+    id: "rust",
+    label: "Rust",
+    shortLabel: "Rust",
+    policy: "Indexed accounts with non-fork public repositories whose primary language is Rust.",
+  },
+  {
+    id: "go",
+    label: "Go",
+    shortLabel: "Go",
+    policy: "Indexed accounts with non-fork public repositories whose primary language is Go.",
+  },
+  {
+    id: "javascript",
+    label: "JavaScript",
+    shortLabel: "JS",
+    policy: "Indexed accounts with non-fork public repositories whose primary language is JavaScript.",
+  },
+  {
+    id: "c",
+    label: "C / C++",
+    shortLabel: "C",
+    policy: "Indexed accounts with non-fork public repositories whose primary language is C.",
+  },
+  {
+    id: "unknown",
+    label: "Unclassified",
+    shortLabel: "Unknown",
+    policy: "Indexed accounts without observed primary repository languages yet.",
+  },
+];
 
 export type BoardSort =
   | "score"
@@ -108,6 +177,7 @@ export type ScoreBreakdown = {
   streakPts: number; // 0..25
   outputPts: number; // 0..25
   rhythmPts: number; // 0..15
+  version?: string;
 };
 
 export type WindowStats = {
@@ -139,7 +209,12 @@ export type BoardEntry = {
   activeDays: number;
   total: number;
   bestDay: { date: string; count: number } | null;
+  /** Compact 28-day trailing counts (lightweight row payload for #12). */
+  recentCounts?: number[];
+  /** Present only when explicitly requested (e.g. cold start / legacy tests). */
   byDate: Record<string, number>;
+  /** Exact selected-day contribution count when `?d=YYYY-MM-DD` is active (#4). */
+  selectedDayCount?: number | null;
   score: ScoreBreakdown;
   momentumDelta: number | null;
   archetype: {
@@ -147,8 +222,38 @@ export type BoardEntry = {
     label: string;
     shortLabel: string;
   };
+  /** Multi-label public repo languages (#14). */
+  languages?: string[];
+  /** Provenance & freshness metadata (#6, #11). */
+  observedAt?: string | null;
+  dataSource?: string | null;
+  completeness?: string | null;
+  eligibilityState?: string | null;
+  /** Reproducible snapshot rank delta (#13). */
+  rankDelta?: RankMovement | null;
   error: string | null;
 };
+
+export function archetypeMetaFromId(id: string | null | undefined): {
+  id: BuilderArchetypeId;
+  label: string;
+  shortLabel: string;
+} {
+  switch (id) {
+    case "relentless":
+      return { id: "relentless", label: "Relentless", shortLabel: "Relentless" };
+    case "surging":
+      return { id: "surging", label: "Surging Velocity", shortLabel: "Surging" };
+    case "marathoner":
+      return { id: "marathoner", label: "Marathoner", shortLabel: "Marathon" };
+    case "high-output":
+      return { id: "high-output", label: "High-Output", shortLabel: "Heavy" };
+    case "peak-striker":
+      return { id: "peak-striker", label: "Peak Striker", shortLabel: "Striker" };
+    default:
+      return { id: "steady", label: "Steady Shipper", shortLabel: "Steady" };
+  }
+}
 
 export function computeCadenceScore(input: {
   total: number;
@@ -195,6 +300,7 @@ export function computeCadenceScore(input: {
     streakPts,
     outputPts,
     rhythmPts,
+    version: METRIC_VERSION,
   };
 }
 
@@ -234,15 +340,18 @@ function isoDateDaysAgo(todayIso: string, daysAgo: number): string {
   return dt.toISOString().slice(0, 10);
 }
 
+export function windowLengthDays(window: BoardWindow): number {
+  return window === "7d" ? 7 : window === "30d" ? 30 : window === "90d" ? 90 : 365;
+}
+
 export function computeWindowStats(
   entry: Omit<BoardEntry, "rank">,
   window: BoardWindow,
   todayIso: string,
 ): WindowStats {
-  const windowDays =
-    window === "7d" ? 7 : window === "30d" ? 30 : window === "90d" ? 90 : 365;
+  const windowDays = windowLengthDays(window);
 
-  if (window === "12m" && Object.keys(entry.byDate).length === 0 && entry.total > 0) {
+  if (Object.keys(entry.byDate).length === 0) {
     return {
       window,
       windowDays,
@@ -281,7 +390,6 @@ export function computeWindowStats(
     }
   }
 
-  // Current streak up to today or yesterday
   let streak = 0;
   const todayCount = entry.byDate[todayIso] ?? 0;
   const startOffset = todayCount > 0 ? 0 : 1;
@@ -295,7 +403,6 @@ export function computeWindowStats(
     }
   }
 
-  // Compute momentum delta: compare recent period (min(windowDays, 30) days) vs preceding period of equal length
   const periodLen = window === "7d" ? 7 : 30;
   let recentSum = 0;
   let prevSum = 0;
@@ -367,6 +474,7 @@ export function boardEntryFromCalendar(
         streakPts: 0,
         outputPts: 0,
         rhythmPts: 0,
+        version: METRIC_VERSION,
       },
       momentumDelta: null,
       archetype: { id: "steady", label: "Steady Shipper", shortLabel: "Steady" },
@@ -388,7 +496,6 @@ export function boardEntryFromCalendar(
     bestDayCount: calendar.stats.bestDay?.count ?? 0,
   });
 
-  // Compute 30d vs prior 30d momentum from the tail of calendar.days
   let momentumDelta: number | null = null;
   if (calendar.days.length >= 60) {
     const recent30 = calendar.days
@@ -424,9 +531,13 @@ export function boardEntryFromCalendar(
     total: calendar.stats.total,
     bestDay: calendar.stats.bestDay,
     byDate,
+    recentCounts: calendar.days.slice(-28).map((d) => d.count),
     score,
     momentumDelta,
     archetype,
+    observedAt: calendar.provenance?.observedAt ?? null,
+    dataSource: calendar.provenance?.dataSource ?? null,
+    completeness: calendar.provenance?.completeness ?? null,
     error: null,
   };
 }
@@ -436,13 +547,13 @@ function metric(
   sort: BoardSort,
   date?: string,
 ): number {
-  if (sort === "day" && date) return entry.byDate[date] ?? 0;
+  if (date) return entry.selectedDayCount ?? entry.byDate[date] ?? 0;
   if (sort === "score") return entry.score.total;
   if (sort === "peak") return entry.bestDay?.count ?? 0;
-  if (sort === "consistency") return entry.consistency;
+  if (sort === "consistency") return entry.activeDays;
   if (sort === "volume") return entry.total;
   if (sort === "active") return entry.activeDays;
-  if (sort === "momentum") return entry.momentumDelta ?? -999;
+  if (sort === "momentum") return entry.momentumDelta ?? -999_999;
   return entry.streak;
 }
 
@@ -458,6 +569,10 @@ export function rankBoard(
   );
 }
 
+/**
+ * Deterministic full-dataset reference sorter matching the SQL tie-breaker:
+ * `(primaryMetric DESC NULLS LAST, score12m DESC, lower(username) ASC)`.
+ */
 export function sortBoard(
   entries: Array<Omit<BoardEntry, "rank">>,
   sort: BoardSort = "peak",
@@ -481,6 +596,9 @@ export type BoardSearch = {
   d?: string;
   s?: Exclude<BoardSort, "score">;
   w?: Exclude<BoardWindow, "12m">;
+  c?: string;
+  a?: BuilderArchetypeId;
+  q?: string;
 };
 
 export function parseBoardSort(raw: unknown): BoardSort {
@@ -506,15 +624,41 @@ export function parseBoardWindow(raw: unknown): BoardWindow {
   return "12m";
 }
 
+export function parseBoardCohort(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  const clean = raw.trim().toLowerCase();
+  if (!clean || clean === "all") return "";
+  if (/^[a-z0-9+#._-]{1,30}$/.test(clean)) return clean;
+  return "";
+}
+
+export function parseBoardArchetype(raw: unknown): BuilderArchetypeId | undefined {
+  if (
+    raw === "relentless" ||
+    raw === "surging" ||
+    raw === "marathoner" ||
+    raw === "high-output" ||
+    raw === "peak-striker" ||
+    raw === "steady"
+  ) {
+    return raw;
+  }
+  return undefined;
+}
+
 export function boardSearchFromState(input: {
   sort: BoardSort;
   date?: string;
   window?: BoardWindow;
+  cohort?: string;
+  archetype?: BuilderArchetypeId | "all";
+  q?: string;
 }): BoardSearch {
   const out: BoardSearch = {};
-  if (input.window && input.window !== "12m") {
-    out.w = input.window;
-  }
+  if (input.window && input.window !== "12m") out.w = input.window;
+  if (input.cohort) out.c = input.cohort;
+  if (input.archetype && input.archetype !== "all") out.a = input.archetype;
+  if (input.q && input.q.trim()) out.q = input.q.trim();
   if (input.date) {
     out.d = input.date;
     return out;
@@ -523,4 +667,58 @@ export function boardSearchFromState(input: {
     out.s = input.sort;
   }
   return out;
+}
+
+/* ------------------------------------------------------------------ */
+/* Stable keyset cursor encoding/decoding (#12)                        */
+/* ------------------------------------------------------------------ */
+
+export type BoardCursor = {
+  /** Primary sort column value (null when sorting nullable momentum). */
+  v: number | null;
+  /** Secondary tie-breaker: 12m score. */
+  s12: number;
+  /** Tertiary deterministic tie-breaker: lowercase username. */
+  u: string;
+  /** Rank of the last row on the previous page. */
+  rank: number;
+  /** Snapshot timestamp / date boundary. */
+  asOf: string;
+};
+
+export function encodeBoardCursor(cursor: BoardCursor): string {
+  const json = JSON.stringify(cursor);
+  if (typeof Buffer !== "undefined") {
+    return Buffer.from(json, "utf8").toString("base64url");
+  }
+  return btoa(json).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+export function decodeBoardCursor(raw: string | undefined | null): BoardCursor | null {
+  if (!raw || typeof raw !== "string") return null;
+  try {
+    const json =
+      typeof Buffer !== "undefined"
+        ? Buffer.from(raw, "base64url").toString("utf8")
+        : atob(raw.replace(/-/g, "+").replace(/_/g, "/"));
+    const parsed = JSON.parse(json) as Partial<BoardCursor>;
+    if (
+      typeof parsed.u === "string" &&
+      typeof parsed.s12 === "number" &&
+      typeof parsed.rank === "number" &&
+      typeof parsed.asOf === "string" &&
+      (parsed.v === null || typeof parsed.v === "number")
+    ) {
+      return {
+        v: parsed.v,
+        s12: parsed.s12,
+        u: parsed.u,
+        rank: parsed.rank,
+        asOf: parsed.asOf,
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
 }

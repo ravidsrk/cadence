@@ -87,6 +87,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { CountPair, InfoTooltip } from "./count-pair";
 import { ExportMenu } from "./export-menu";
 import { Heatmap, type HeatmapViewMode } from "./heatmap";
+import { PortfolioAndRhythmSection } from "./portfolio-section";
 import { AppHeader } from "./site-nav";
 import {
   ConsistencyRing,
@@ -1342,6 +1343,11 @@ export function CadenceApp({
         </div>
       </section>
 
+      {/* 6b. Weekly Sustainable Rhythm, Contribution Portfolio, Watchlist & Ownership */}
+      {calendar && !calendarPending ? (
+        <PortfolioAndRhythmSection calendar={calendar} today={today} />
+      ) : null}
+
       {/* 7. Footer */}
       <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-border/60 pt-3 pb-3 text-xs text-muted-foreground sm:pt-4 sm:pb-4">
         <span className="truncate font-mono">
@@ -1352,12 +1358,21 @@ export function CadenceApp({
             git-cadence.grok.me{canonicalUserPath}
           </a>
         </span>
-        <div className="flex items-center gap-4">
+        <div className="flex flex-wrap items-center gap-4">
           <Link to="/board" className="text-foreground/80 hover:underline">
             Board
           </Link>
           <Link to="/compare" className="text-foreground/80 hover:underline">
             Compare
+          </Link>
+          <Link to="/coverage" className="text-foreground/80 hover:underline">
+            Coverage
+          </Link>
+          <Link to="/communities" className="text-foreground/80 hover:underline">
+            Communities
+          </Link>
+          <Link to="/settings" className="text-foreground/80 hover:underline">
+            Controls
           </Link>
           <Link to="/docs" className="text-foreground/80 hover:underline">
             Docs
@@ -1991,7 +2006,14 @@ function StatCard({
         ) : (
           <>
             <div className="flex items-end justify-between gap-2">
-              <p className="min-w-0 truncate font-mono text-2xl leading-none font-semibold tabular-nums sm:text-3xl">
+              <p
+                className={cn(
+                  "min-w-0 font-mono leading-none font-semibold tabular-nums",
+                  value.length >= 7
+                    ? "text-xl sm:text-2xl"
+                    : "truncate text-2xl sm:text-3xl",
+                )}
+              >
                 {value}
               </p>
               {visual ? <div className="shrink-0">{visual}</div> : null}

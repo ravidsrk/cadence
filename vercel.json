@@ -1,11 +1,12 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "functions": {
-    "api/cron/index-board": { "maxDuration": 300 }
-  },
   "crons": [
     {
-      "path": "/api/cron/index-board",
+      "path": "/api/cron/index-board?mode=drain",
+      "schedule": "*/30 * * * *"
+    },
+    {
+      "path": "/api/cron/index-board?mode=full",
       "schedule": "17 */3 * * *"
     }
   ]

@@ -306,11 +306,12 @@ async function fetchGithubTrendingHtmlFallback(input: {
 export async function fetchTrendingDevelopers(input: {
   language?: string;
   since?: "daily" | "weekly" | "monthly";
+  disableTreg?: boolean;
 } = {}): Promise<TrendingDevelopersResult> {
   const since = input.since ?? "daily";
   const language = input.language?.trim() || "";
 
-  if (process.env.TREG_TOKEN?.trim()) {
+  if (!input.disableTreg && process.env.TREG_TOKEN?.trim()) {
     const tregRes = await tregCall(
       "scrapecreators.x.v1-github-trending-developers",
       {
@@ -544,11 +545,12 @@ async function fetchGithubTrendingReposHtmlFallback(input: {
 export async function fetchTrendingRepositories(input: {
   language?: string;
   since?: "daily" | "weekly" | "monthly";
+  disableTreg?: boolean;
 } = {}): Promise<TrendingRepositoriesResult> {
   const since = input.since ?? "daily";
   const language = input.language?.trim() || "";
 
-  if (process.env.TREG_TOKEN?.trim()) {
+  if (!input.disableTreg && process.env.TREG_TOKEN?.trim()) {
     if (!language) {
       const c4Res = await tregCall("crawl4ai.github.trending.repositories", {
         method: "POST",

@@ -54,6 +54,27 @@ export function DocsPage() {
   const skylineMd = `[![${studioUser}'s 3D GitHub Skyline](${SITE_ORIGIN}/api/heatmap/${studioUser}.svg?view=3d)](${userProfileUrl})`;
   const heatmapMd = `[![${studioUser}'s GitHub Cadence](${SITE_ORIGIN}/api/heatmap/${studioUser}.svg)](${userProfileUrl})`;
   const iframeHtml = `<iframe src="${SITE_ORIGIN}/embed/${studioUser}" width="100%" height="340" frameborder="0" loading="lazy"></iframe>`;
+  const staticActionYaml = `name: Update Cadence README graphics
+on:
+  schedule:
+    - cron: "15 4 * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          mkdir -p .cadence
+          curl -fsSL "${SITE_ORIGIN}/api/badge/${studioUser}.svg" -o .cadence/badge.svg
+          curl -fsSL "${SITE_ORIGIN}/api/heatmap/${studioUser}.svg?view=3d" -o .cadence/skyline-3d.svg
+      - run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add .cadence/*.svg
+          git diff --cached --quiet || (git commit -m "chore: refresh Cadence README graphics" && git push)`;
 
   return (
     <div className="mx-auto flex min-h-screen max-w-6xl flex-col gap-5 overflow-x-hidden px-3.5 py-4 sm:gap-8 sm:px-6 sm:py-8">
@@ -274,6 +295,36 @@ export function DocsPage() {
               </Link>
             </Button>
           </div>
+        </div>
+
+        <div className="mt-3 flex flex-col gap-2 rounded-xl bg-secondary/30 p-3 shadow-[var(--shadow-border)] sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0">
+            <p className="text-xs font-medium text-foreground">
+              Outage-proof Static GitHub Actions Export (least-privilege{" "}
+              <code className="font-mono text-accent">contents: write</code>)
+            </p>
+            <p className="text-[11px] text-muted-foreground">
+              Commits deterministic SVGs into your profile repo so README cards
+              keep rendering even during upstream outages.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void copySnippet("action", staticActionYaml)}
+            className="inline-flex shrink-0 items-center gap-1 rounded-md bg-card px-2.5 py-1 text-xs font-medium text-accent shadow-[var(--shadow-border)] transition-colors hover:bg-secondary"
+          >
+            {copiedId === "action" ? (
+              <>
+                <Check className="size-3" />
+                Copied Workflow YAML
+              </>
+            ) : (
+              <>
+                <Copy className="size-3" />
+                Copy Actions YAML
+              </>
+            )}
+          </button>
         </div>
       </section>
 

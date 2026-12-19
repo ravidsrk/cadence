@@ -1,13 +1,12 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { apiErrorStatus, svgResponse } from "@/lib/github/http";
+import { svgResponse } from "@/lib/github/http";
 import { todayIso } from "@/lib/github/load";
-import { isGithubFnError } from "@/lib/github/types";
 import { usernameFromSvgSplat } from "@/lib/github/username";
 
 export const Route = createFileRoute("/api/badge/$")({
   server: {
     handlers: {
-      GET: async ({ params }) => {
+      GET: async ({ params, request }) => {
         const username = usernameFromSvgSplat(params._splat);
         if (!username) {
           return new Response("Invalid username", {
@@ -15,25 +14,42 @@ export const Route = createFileRoute("/api/badge/$")({
             headers: { "Cache-Control": "no-store" },
           });
         }
-        const { fetchCalendar } = await import("@/lib/github/fetch.server");
-        const { badgeSvg } = await import("@/lib/github/svg");
-        const calendar = await fetchCalendar({
+        const url = new URL(request.url);
+        const snapshotDate = url.searchParams.get("snapshot");
+        const [{ loadCalendarForEmbed }, { badgeSvg }] = await Promise.all([
+          import("@/lib/github/embed-delivery.server"),
+          import("@/lib/github/svg"),
+        ]);
+        const result = await loadCalendarForEmbed({
           username,
           today: todayIso(),
+          snapshotDate,
         });
-        if (isGithubFnError(calendar)) {
-          return new Response(calendar.error, {
-            status: apiErrorStatus(calendar.code),
+        if (!result.ok) {
+          return new Response(result.error, {
+            status: result.status,
             headers: { "Cache-Control": "no-store" },
           });
         }
         return svgResponse(
           badgeSvg({
-            login: calendar.profile.login,
-            streak: calendar.stats.currentStreak,
-            today: calendar.stats.today,
-            total: calendar.stats.total,
+            login: result.calendar.profile.login,
+            streak: result.calendar.stats.currentStreak,
+            today: result.calendar.stats.today,
+            total: result.calendar.stats.total,
+            stale: result.stale,
+            observedAt: result.observedAt,
           }),
+          result.stale ? 60 : 300,
+          200,
+          {
+            request,
+            extraHeaders: {
+              "X-Cadence-Metric-Version": result.metricVersion,
+              "X-Cadence-Observed-At": result.observedAt,
+              ...(result.stale ? { "X-Cadence-Stale": "true" } : {}),
+            },
+          },
         );
       },
     },

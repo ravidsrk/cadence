@@ -88,7 +88,8 @@ test("the indexer alone repairs the legacy schema before writing a profile", asy
   // Load the actual server worker without a web app, live providers, or a
   // configured production database. The guard and upsert use the injected SQL.
   const stubs = {
-    "@/lib/db": "export function getSql() { throw new Error('Unexpected database lookup'); }",
+    "@/lib/db":
+      "export function getSql() { throw new Error('Unexpected database lookup'); } export function invalidateBoardCache() {} export function getBoardCacheGeneration() { return 0; }",
     "./fetch.server": `
       export function hasGithubToken() { return false; }
       export function fetchCalendar() { throw new Error('Unexpected calendar fetch'); }
@@ -129,6 +130,17 @@ test("the indexer alone repairs the legacy schema before writing a profile", asy
     return sql.query(text, values);
   };
   sql.query = async (text, values = []) => (await db.query(text, values)).rows;
+  sql.transaction = async (fn) =>
+    db.transaction(async (tx) => {
+      const txSql = (strings, ...values) => {
+        let text = strings[0];
+        for (let i = 0; i < values.length; i++) text += `$${i + 1}${strings[i + 1]}`;
+        return txSql.query(text, values);
+      };
+      txSql.query = async (text, values = []) => (await tx.query(text, values)).rows;
+      txSql.transaction = async (nested) => nested(txSql);
+      return fn(txSql);
+    });
 
   await ensureIndexerSchema(sql);
   await ensureIndexerSchema(sql);
@@ -136,6 +148,8 @@ test("the indexer alone repairs the legacy schema before writing a profile", asy
   const result = await upsertIndexedProfile(
     sql,
     {
+      githubUserId: 9001,
+      accountType: "User",
       profile: {
         login: "legacy-builder",
         name: "Legacy Builder",
@@ -155,6 +169,10 @@ test("the indexer alone repairs the legacy schema before writing a profile", asy
       issues: 1,
       restricted: 0,
       total: 28,
+      dataSource: "graphql",
+      visibilityScope: "public-only",
+      completeness: "complete",
+      languages: [],
     },
     "2026-10-20",
     "seed",

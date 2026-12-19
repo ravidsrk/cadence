@@ -1,6 +1,7 @@
 import { format, parseISO } from "date-fns";
 import { consistency } from "./insights.ts";
 import { compactCount, escapeXml, heatColor, heatmapGrid } from "./layout.ts";
+import { METRIC_VERSION } from "./provenance.ts";
 import type { CalendarPayload } from "./types.ts";
 import { profilePath } from "./username.ts";
 
@@ -36,7 +37,14 @@ function pts(coords: Array<[number, number]>): string {
 
 export function skylineSvg(
   days: CalendarPayload["days"],
-  opts: { width?: number; height?: number; standalone?: boolean } = {},
+  opts: {
+    width?: number;
+    height?: number;
+    standalone?: boolean;
+    stale?: boolean;
+    observedAt?: string;
+    username?: string;
+  } = {},
 ): string {
   const width = opts.width ?? 1072;
   const height = opts.height ?? 240;
@@ -46,7 +54,9 @@ export function skylineSvg(
   const numDays = 7;
 
   let maxCount = 1;
+  let total = 0;
   for (const d of days) {
+    total += d.count;
     if (d.count > maxCount) maxCount = d.count;
   }
 
@@ -108,8 +118,7 @@ export function skylineSvg(
       const wz = d * cellStep;
       const depth = (wx - gridCx) * sinY + (wz - gridCz) * cosY;
       const ratio = cell.count > 0 ? Math.pow(cell.count / maxCount, 0.72) : 0;
-      const h =
-        cell.count > 0 ? Math.max(5, ratio * maxBarHeight) : 2;
+      const h = cell.count > 0 ? Math.max(5, ratio * maxBarHeight) : 2;
       columns.push({
         depth,
         wx,
@@ -162,10 +171,7 @@ export function skylineSvg(
         })
         .join("");
 
-      const strokeAttr =
-        col.level >= 4
-          ? ` stroke="#d4fae2" stroke-width="0.6"`
-          : "";
+      const strokeAttr = col.level >= 4 ? ` stroke="#d4fae2" stroke-width="0.6"` : "";
       const topSvg = `<polygon points="${pts(tCorners)}" fill="${palette.top}"${strokeAttr}/>`;
       const safeCount = Number(col.count) || 0;
       return `<g><title>${safeCount} on ${escapeXml(col.date)}</title>${sidesSvg}${topSvg}</g>`;
@@ -174,16 +180,33 @@ export function skylineSvg(
 
   const body = `<polygon points="${pts(platCorners)}" fill="#111114" stroke="#26262c" stroke-width="1"/>${columnNodes}`;
   if (!standalone) return body;
+
+  const obsDate = opts.observedAt ? opts.observedAt.slice(0, 10) : null;
+  const staleTag = opts.stale
+    ? `<text x="${width - 16}" y="20" text-anchor="end" fill="#e5b567" font-size="11" font-family="ui-monospace, monospace">stale · last observed ${escapeXml(obsDate ?? "cached")}</text>`
+    : obsDate
+      ? `<text x="${width - 16}" y="20" text-anchor="end" fill="#96948d" font-size="10" font-family="ui-monospace, monospace">observed ${escapeXml(obsDate)} · ${METRIC_VERSION}</text>`
+      : "";
+  const ariaLabel = `${opts.username ? `@${opts.username} ` : ""}3D contribution skyline: ${total} total contributions${opts.stale ? " (stale cached snapshot)" : ""}`;
+
   return `<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="3D contribution skyline">
-  <rect width="${width}" height="${height}" rx="16" fill="#0c0c0d"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeXml(ariaLabel)}">
+  <title>${escapeXml(ariaLabel)}</title>
+  <rect width="${width}" height="${height}" rx="16" fill="#0b0c0e"/>
+  ${staleTag}
   ${body}
 </svg>`;
 }
 
 export function heatmapSvg(
   days: CalendarPayload["days"],
-  opts: { cell?: number; gap?: number } = {},
+  opts: {
+    cell?: number;
+    gap?: number;
+    stale?: boolean;
+    observedAt?: string;
+    username?: string;
+  } = {},
 ): string {
   const cell = opts.cell ?? 11;
   const gap = opts.gap ?? 3;
@@ -191,8 +214,11 @@ export function heatmapSvg(
   const { weeks, monthLabels } = heatmapGrid(days);
   const labelW = 28;
   const top = 18;
+  const footerH = opts.stale ? 16 : 0;
   const width = labelW + weeks.length * step + 8;
-  const height = top + 7 * step + 8;
+  const height = top + 7 * step + 8 + footerH;
+  const total = days.reduce((s, d) => s + d.count, 0);
+  const ariaLabel = `${opts.username ? `@${opts.username} ` : ""}contribution heatmap: ${total} total contributions${opts.stale ? " (stale cached snapshot)" : ""}`;
   const months = monthLabels
     .map(
       (item) =>
@@ -217,7 +243,10 @@ export function heatmapSvg(
         .join(""),
     )
     .join("");
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img">${months}${labels}${rects}</svg>`;
+  const staleFooter = opts.stale
+    ? `<text x="${labelW}" y="${height - 4}" fill="#e5b567" font-size="9" font-family="ui-monospace, monospace">stale · last observed ${escapeXml(opts.observedAt?.slice(0, 10) ?? "cached")}</text>`
+    : "";
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeXml(ariaLabel)}"><title>${escapeXml(ariaLabel)}</title>${months}${labels}${rects}${staleFooter}</svg>`;
 }
 
 export function badgeSvg(input: {
@@ -225,31 +254,41 @@ export function badgeSvg(input: {
   streak: number;
   today: number;
   total: number;
+  stale?: boolean;
+  observedAt?: string;
 }): string {
-  const left = "Cadence";
+  const left = input.stale ? "Cadence (stale)" : "Cadence";
   const right = `${input.streak}d · ${compactCount(input.today)} today · ${compactCount(input.total)}`;
-  const leftW = 64;
+  const leftW = input.stale ? 104 : 64;
   const rightW = Math.max(132, Math.round(10 + right.length * 6.2));
   const width = leftW + rightW;
-  const label = `${input.login}: ${right}`;
+  const label = `${input.login}: ${right}${input.stale ? ` (stale snapshot ${input.observedAt?.slice(0, 10) ?? ""})` : ""}`;
   return `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="20" role="img" aria-label="${escapeXml(label)}">
   <title>${escapeXml(label)}</title>
   <rect width="${leftW}" height="20" fill="#141416"/>
-  <rect x="${leftW}" width="${rightW}" height="20" fill="#1d3d32"/>
-  <rect width="${width}" height="20" fill="none" stroke="#2f6b54"/>
-  <text x="${leftW / 2}" y="14" text-anchor="middle" fill="#ece8df" font-size="11" font-family="ui-sans-serif, system-ui, sans-serif">${left}</text>
-  <text x="${leftW + rightW / 2}" y="14" text-anchor="middle" fill="#9ad4b1" font-size="11" font-family="ui-sans-serif, system-ui, sans-serif">${escapeXml(right)}</text>
+  <rect x="${leftW}" width="${rightW}" height="20" fill="${input.stale ? "#332a19" : "#1d3d32"}"/>
+  <rect width="${width}" height="20" fill="none" stroke="${input.stale ? "#8c6d2f" : "#2f6b54"}"/>
+  <text x="${leftW / 2}" y="14" text-anchor="middle" fill="#ece8df" font-size="11" font-family="ui-sans-serif, system-ui, sans-serif">${escapeXml(left)}</text>
+  <text x="${leftW + rightW / 2}" y="14" text-anchor="middle" fill="${input.stale ? "#f2cc84" : "#9ad4b1"}" font-size="11" font-family="ui-sans-serif, system-ui, sans-serif">${escapeXml(right)}</text>
 </svg>`;
 }
 
 export function shareCardSvg(
   calendar: CalendarPayload,
-  opts: { view?: "3d" | "2d" } = {},
+  opts: {
+    view?: "3d" | "2d";
+    format?: "landscape" | "square";
+    stale?: boolean;
+    observedAt?: string;
+    metricVersion?: string;
+    snapshotDate?: string | null;
+  } = {},
 ): string {
   const view = opts.view ?? "3d";
-  const width = 1200;
-  const height = 630;
+  const formatPreset = opts.format ?? "landscape";
+  const width = formatPreset === "square" ? 1080 : 1200;
+  const height = formatPreset === "square" ? 1080 : 630;
   const who = escapeXml(calendar.profile.name || calendar.profile.login);
   const login = escapeXml(calendar.profile.login);
   const canonicalPath = escapeXml(profilePath(calendar.profile.login));
@@ -265,65 +304,84 @@ export function shareCardSvg(
   const ringR = 38;
   const ringC = 2 * Math.PI * ringR;
   const ringOffset = Number((ringC * (1 - cadence.activeRatio)).toFixed(1));
+  const metricVersion = opts.metricVersion ?? calendar.provenance?.metricVersion ?? METRIC_VERSION;
+  const observedIso = opts.observedAt ?? calendar.provenance?.observedAt ?? null;
+  const observedLabel = opts.stale
+    ? `STALE SNAPSHOT · observed ${observedIso?.slice(0, 10) ?? "cached"}`
+    : opts.snapshotDate
+      ? `SNAPSHOT ${opts.snapshotDate} · metric ${metricVersion}`
+      : `metric ${metricVersion}${observedIso ? ` · observed ${observedIso.slice(0, 10)}` : ""}`;
+  const ariaLabel = `${calendar.profile.name || calendar.profile.login} (@${calendar.profile.login}) Cadence card: ${total} contributions, ${streak} streak, ${pct}% consistency`;
+
+  const visualW = width - 128;
+  const visualY = formatPreset === "square" ? 450 : 316;
+  const visualH = formatPreset === "square" ? 420 : 248;
 
   const visualMarkup =
     view === "2d"
-      ? `<g transform="translate(64 340)">${heatmapSvg(calendar.days, {
-          cell: 14,
+      ? `<g transform="translate(64 ${visualY + 24})">${heatmapSvg(calendar.days, {
+          cell: formatPreset === "square" ? 12 : 14,
           gap: 3,
         })
           .replace(/<\?xml[^>]*>/, "")
           .replace(/<svg[^>]*>/, "")
+          .replace(/<title>[\s\S]*?<\/title>/, "")
           .replace(/<\/svg>\s*$/, "")}</g>`
-      : `<g transform="translate(64 316)">${skylineSvg(calendar.days, {
-          width: 1072,
-          height: 248,
+      : `<g transform="translate(64 ${visualY})">${skylineSvg(calendar.days, {
+          width: visualW,
+          height: visualH,
           standalone: false,
         })}</g>`;
 
+  const ringX = width - 170;
+  const cardW = formatPreset === "square" ? 222 : 248;
+  const cardGap = 20;
+
   return `<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img">
+<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeXml(ariaLabel)}">
+  <title>${escapeXml(ariaLabel)}</title>
+  <desc>${escapeXml(`Public GitHub contribution rhythm for @${calendar.profile.login} from ${range}. ${observedLabel}.`)}</desc>
   <defs>
     <radialGradient id="skyGlow" cx="50%" cy="62%" r="48%">
       <stop offset="0%" stop-color="#3d8869" stop-opacity="0.22"/>
-      <stop offset="100%" stop-color="#0c0c0d" stop-opacity="0"/>
+      <stop offset="100%" stop-color="#0b0c0e" stop-opacity="0"/>
     </radialGradient>
   </defs>
-  <rect width="${width}" height="${height}" fill="#0c0c0d"/>
+  <rect width="${width}" height="${height}" fill="#0b0c0e"/>
   <rect width="${width}" height="${height}" fill="url(#skyGlow)"/>
-  <text x="64" y="64" fill="#66ba8e" font-size="14" font-weight="600" letter-spacing="4" font-family="ui-sans-serif, system-ui, sans-serif">CADENCE · ${view === "3d" ? "3D SKYLINE" : "YEAR MAP"}</text>
-  <text x="64" y="120" fill="#ece8df" font-size="48" font-weight="600" font-family="ui-sans-serif, system-ui, sans-serif">${who}</text>
-  <text x="64" y="154" fill="#9a958c" font-size="20" font-family="ui-monospace, SFMono-Regular, monospace">@${login} · ${escapeXml(range)}</text>
+  <text x="64" y="64" fill="${opts.stale ? "#f2cc84" : "#7ecfa5"}" font-size="14" font-weight="600" letter-spacing="3" font-family="ui-monospace, SFMono-Regular, monospace">CADENCE · ${view === "3d" ? "3D SKYLINE" : "YEAR MAP"} · ${escapeXml(observedLabel)}</text>
+  <text x="64" y="120" fill="#ece9e2" font-size="48" font-weight="700" font-family="ui-sans-serif, system-ui, sans-serif">${who}</text>
+  <text x="64" y="154" fill="#96948d" font-size="20" font-family="ui-monospace, SFMono-Regular, monospace">@${login} · ${escapeXml(range)}</text>
 
-  <g transform="translate(1030 52)">
-    <rect x="0" y="0" width="106" height="106" rx="20" fill="#141416" stroke="#242429"/>
-    <circle cx="53" cy="46" r="${ringR}" fill="none" stroke="#1c1c20" stroke-width="8"/>
-    <circle cx="53" cy="46" r="${ringR}" fill="none" stroke="#66ba8e" stroke-width="8" stroke-linecap="round" stroke-dasharray="${ringC.toFixed(1)}" stroke-dashoffset="${ringOffset}" transform="rotate(-90 53 46)"/>
-    <text x="53" y="52" text-anchor="middle" fill="#ece8df" font-size="18" font-weight="600" font-family="ui-monospace, SFMono-Regular, monospace">${pct}%</text>
-    <text x="53" y="98" text-anchor="middle" fill="#9a958c" font-size="10" letter-spacing="1.5" font-family="ui-sans-serif, system-ui, sans-serif">CONSISTENCY</text>
+  <g transform="translate(${ringX} 52)">
+    <rect x="0" y="0" width="106" height="106" rx="20" fill="#121417" stroke="#24272d"/>
+    <circle cx="53" cy="46" r="${ringR}" fill="none" stroke="#1b1e23" stroke-width="8"/>
+    <circle cx="53" cy="46" r="${ringR}" fill="none" stroke="#7ecfa5" stroke-width="8" stroke-linecap="round" stroke-dasharray="${ringC.toFixed(1)}" stroke-dashoffset="${ringOffset}" transform="rotate(-90 53 46)"/>
+    <text x="53" y="52" text-anchor="middle" fill="#ece9e2" font-size="18" font-weight="600" font-family="ui-monospace, SFMono-Regular, monospace">${pct}%</text>
+    <text x="53" y="98" text-anchor="middle" fill="#96948d" font-size="10" letter-spacing="1.5" font-family="ui-sans-serif, system-ui, sans-serif">CONSISTENCY</text>
   </g>
 
   <g transform="translate(64 188)">
-    <rect x="0" y="0" width="248" height="96" rx="16" fill="#141416" stroke="#242429"/>
-    <text x="20" y="30" fill="#9a958c" font-size="12" letter-spacing="1.5" font-family="ui-sans-serif, system-ui, sans-serif">STREAK</text>
-    <text x="20" y="72" fill="#9ad4b1" font-size="36" font-weight="600" font-family="ui-monospace, SFMono-Regular, monospace">${streak}</text>
+    <rect x="0" y="0" width="${cardW}" height="96" rx="16" fill="#121417" stroke="#24272d"/>
+    <text x="20" y="30" fill="#96948d" font-size="12" letter-spacing="1.5" font-family="ui-sans-serif, system-ui, sans-serif">STREAK</text>
+    <text x="20" y="72" fill="#7ecfa5" font-size="36" font-weight="600" font-family="ui-monospace, SFMono-Regular, monospace">${streak}</text>
 
-    <rect x="268" y="0" width="268" height="96" rx="16" fill="#141416" stroke="#242429"/>
-    <text x="288" y="30" fill="#9a958c" font-size="12" letter-spacing="1.5" font-family="ui-sans-serif, system-ui, sans-serif">CONTRIBUTIONS</text>
-    <text x="288" y="72" fill="#ece8df" font-size="36" font-weight="600" font-family="ui-monospace, SFMono-Regular, monospace">${total}</text>
+    <rect x="${cardW + cardGap}" y="0" width="${cardW + 12}" height="96" rx="16" fill="#121417" stroke="#24272d"/>
+    <text x="${cardW + cardGap + 20}" y="30" fill="#96948d" font-size="12" letter-spacing="1.5" font-family="ui-sans-serif, system-ui, sans-serif">CONTRIBUTIONS</text>
+    <text x="${cardW + cardGap + 20}" y="72" fill="#ece9e2" font-size="36" font-weight="600" font-family="ui-monospace, SFMono-Regular, monospace">${total}</text>
 
-    <rect x="556" y="0" width="236" height="96" rx="16" fill="#141416" stroke="#242429"/>
-    <text x="576" y="30" fill="#9a958c" font-size="12" letter-spacing="1.5" font-family="ui-sans-serif, system-ui, sans-serif">ACTIVE DAYS</text>
-    <text x="576" y="72" fill="#ece8df" font-size="36" font-weight="600" font-family="ui-monospace, SFMono-Regular, monospace">${active}</text>
+    <rect x="${(cardW + cardGap) * 2 + 12}" y="0" width="${cardW - 12}" height="96" rx="16" fill="#121417" stroke="#24272d"/>
+    <text x="${(cardW + cardGap) * 2 + 32}" y="30" fill="#96948d" font-size="12" letter-spacing="1.5" font-family="ui-sans-serif, system-ui, sans-serif">ACTIVE DAYS</text>
+    <text x="${(cardW + cardGap) * 2 + 32}" y="72" fill="#ece9e2" font-size="36" font-weight="600" font-family="ui-monospace, SFMono-Regular, monospace">${active}</text>
 
-    <rect x="812" y="0" width="260" height="96" rx="16" fill="#141416" stroke="#242429"/>
-    <text x="832" y="30" fill="#9a958c" font-size="12" letter-spacing="1.5" font-family="ui-sans-serif, system-ui, sans-serif">BEST DAY</text>
-    <text x="832" y="70" fill="#ece8df" font-size="26" font-weight="600" font-family="ui-monospace, SFMono-Regular, monospace">${escapeXml(best)}</text>
+    <rect x="${(cardW + cardGap) * 3}" y="0" width="${width - 128 - (cardW + cardGap) * 3}" height="96" rx="16" fill="#121417" stroke="#24272d"/>
+    <text x="${(cardW + cardGap) * 3 + 20}" y="30" fill="#96948d" font-size="12" letter-spacing="1.5" font-family="ui-sans-serif, system-ui, sans-serif">BEST DAY</text>
+    <text x="${(cardW + cardGap) * 3 + 20}" y="70" fill="#ece9e2" font-size="24" font-weight="600" font-family="ui-monospace, SFMono-Regular, monospace">${escapeXml(best)}</text>
   </g>
 
   ${visualMarkup}
 
-  <text x="64" y="596" fill="#9a958c" font-size="15" font-family="ui-monospace, SFMono-Regular, monospace">git-cadence.grok.me${canonicalPath}</text>
-  <text x="1136" y="596" text-anchor="end" fill="#66ba8e" font-size="14" font-family="ui-monospace, SFMono-Regular, monospace">${calendar.stats.longestStreak}d longest streak</text>
+  <text x="64" y="${height - 34}" fill="#96948d" font-size="15" font-family="ui-monospace, SFMono-Regular, monospace">git-cadence.grok.me${canonicalPath}</text>
+  <text x="${width - 64}" y="${height - 34}" text-anchor="end" fill="#7ecfa5" font-size="14" font-family="ui-monospace, SFMono-Regular, monospace">${calendar.stats.longestStreak}d longest streak</text>
 </svg>`;
 }
