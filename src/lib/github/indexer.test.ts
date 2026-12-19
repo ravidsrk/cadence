@@ -31,7 +31,7 @@ describe("parseClickHouseRows", () => {
       `{"actor_login":"danielhanchen","pushes":"900","prs_opened":"120","pr_reviews":"40","issues_opened":"9","distinct_repos":"12","active_days":"30"}`,
       `{"actor_login":"dependabot[bot]","pushes":"5000","prs_opened":"800","pr_reviews":"0","issues_opened":"0","distinct_repos":"90","active_days":"30"}`,
       "not json",
-      `{"actor_login":"someone-bot","pushes":"10","prs_opened":"1","pr_reviews":"0","issues_opened":"0","distinct_repos":"1","active_days":"9"}`,
+      `{"actor_login":"renovate-bot","pushes":"10","prs_opened":"1","pr_reviews":"0","issues_opened":"0","distinct_repos":"1","active_days":"9"}`,
     ].join("\n");
     const rows = parseClickHouseRows(text);
     assert.equal(rows.length, 1);
@@ -44,12 +44,14 @@ describe("parseClickHouseRows", () => {
 });
 
 describe("isBotLogin / assessBot", () => {
-  it("flags bot-shaped logins", () => {
+  it("flags bot-shaped logins without false-positiving ordinary surnames", () => {
     assert.ok(isBotLogin("dependabot[bot]"));
     assert.ok(isBotLogin("my-ci-bot"));
     assert.ok(isBotLogin("renovate-helper"));
     assert.ok(!isBotLogin("torvalds"));
     assert.ok(!isBotLogin("botanist-dev"));
+    assert.ok(!isBotLogin("talbot"));
+    assert.ok(!isBotLogin("abbot"));
   });
 
   it("rejects a constant 1-per-day cron calendar", () => {
@@ -91,8 +93,10 @@ describe("isBotLogin / assessBot", () => {
     assert.ok(verdict.isBot);
   });
 
-  it("rejects empty calendars", () => {
-    assert.ok(assessBot({ login: "ghost", days: [] }).isBot);
+  it("classifies empty calendars as unavailable rather than bots (#15)", () => {
+    const verdict = assessBot({ login: "empty-cal", days: [] });
+    assert.equal(verdict.isBot, false);
+    assert.equal(verdict.state, "unavailable");
   });
 });
 
@@ -208,6 +212,8 @@ describe("computeIndexedMetrics", () => {
     );
     const calendar = hydratedToCalendar(
       {
+        githubUserId: 101,
+        accountType: "User",
         profile: {
           login: "steady",
           name: null,
@@ -223,6 +229,10 @@ describe("computeIndexedMetrics", () => {
         issues: 5,
         restricted: 0,
         total: counts.reduce((a, b) => a + b, 0),
+        dataSource: "graphql",
+        visibilityScope: "public-only",
+        completeness: "complete",
+        languages: [],
       },
       "2026-10-19",
     );
