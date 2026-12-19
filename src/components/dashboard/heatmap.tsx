@@ -1,4 +1,6 @@
 import {
+  lazy,
+  Suspense,
   useEffect,
   useMemo,
   useRef,
@@ -14,7 +16,10 @@ import {
 } from "@/lib/github/stats";
 import type { DayCount } from "@/lib/github/types";
 import { cn } from "@/lib/utils";
-import { Skyline3D } from "./skyline-3d";
+
+const LazySkyline3D = lazy(() =>
+  import("./skyline-3d").then((m) => ({ default: m.Skyline3D })),
+);
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
 const VIEW_STORAGE_KEY = "cadence:view";
@@ -205,13 +210,21 @@ export function Heatmap({
       </div>
 
       {mode === "3d" ? (
-        <Skyline3D
-          days={days}
-          selectedDate={selectedDate}
-          onSelect={onSelect}
-          compact={compact}
-          theme={theme}
-        />
+        <Suspense
+          fallback={
+            <div className="flex h-48 items-center justify-center rounded-2xl bg-secondary/40 font-mono text-xs text-muted-foreground">
+              Loading 3D skyline…
+            </div>
+          }
+        >
+          <LazySkyline3D
+            days={days}
+            selectedDate={selectedDate}
+            onSelect={onSelect}
+            compact={compact}
+            theme={theme}
+          />
+        </Suspense>
       ) : (
         <div
           ref={gridRef}

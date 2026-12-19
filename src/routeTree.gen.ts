@@ -12,10 +12,16 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as UsernameRouteImport } from './routes/$username'
 import { Route as BoardRouteImport } from './routes/board'
+import { Route as CommunitiesRouteImport } from './routes/communities'
 import { Route as CompareRouteImport } from './routes/compare'
+import { Route as CoverageRouteImport } from './routes/coverage'
 import { Route as DocsRouteImport } from './routes/docs'
+import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as UsernameIndexRouteImport } from './routes/$username.index'
 import { Route as UsernameYearRouteImport } from './routes/$username.$year'
+import { Route as UsernameWeekRouteImport } from './routes/$username.week'
+import { Route as ApiCoverageRouteImport } from './routes/api/coverage'
+import { Route as ApiTelemetryRouteImport } from './routes/api/telemetry'
 import { Route as CompareIndexRouteImport } from './routes/compare.index'
 import { Route as EmbedUsernameRouteImport } from './routes/embed.$username'
 import { Route as UUsernameRouteImport } from './routes/u.$username'
@@ -23,10 +29,16 @@ import { Route as ApiBadgeSplatRouteImport } from './routes/api/badge.$'
 import { Route as ApiCalendarUsernameRouteImport } from './routes/api/calendar.$username'
 import { Route as ApiCardSplatRouteImport } from './routes/api/card.$'
 import { Route as ApiCronIndexBoardRouteImport } from './routes/api/cron.index-board'
+import { Route as ApiDigestUnsubscribeRouteImport } from './routes/api/digest.unsubscribe'
 import { Route as ApiHeatmapSplatRouteImport } from './routes/api/heatmap.$'
+import { Route as ApiMetricsHealthRouteImport } from './routes/api/metrics.health'
+import { Route as ApiV1LeaderboardRouteImport } from './routes/api/v1.leaderboard'
+import { Route as ApiWeeklyCardSplatRouteImport } from './routes/api/weekly-card.$'
 import { Route as CompareABRouteImport } from './routes/compare.$a.$b'
 import { Route as UUsernameIndexRouteImport } from './routes/u.$username.index'
 import { Route as UUsernameYearRouteImport } from './routes/u.$username.$year'
+import { Route as UUsernameWeekRouteImport } from './routes/u.$username.week'
+import { Route as ApiV1ProfilesUsernameRouteImport } from './routes/api/v1.profiles.$username'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -43,14 +55,29 @@ const BoardRoute = BoardRouteImport.update({
   path: '/board',
   getParentRoute: () => rootRouteImport,
 } as any)
+const CommunitiesRoute = CommunitiesRouteImport.update({
+  id: '/communities',
+  path: '/communities',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const CompareRoute = CompareRouteImport.update({
   id: '/compare',
   path: '/compare',
   getParentRoute: () => rootRouteImport,
 } as any)
+const CoverageRoute = CoverageRouteImport.update({
+  id: '/coverage',
+  path: '/coverage',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const DocsRoute = DocsRouteImport.update({
   id: '/docs',
   path: '/docs',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SettingsRoute = SettingsRouteImport.update({
+  id: '/settings',
+  path: '/settings',
   getParentRoute: () => rootRouteImport,
 } as any)
 const UsernameIndexRoute = UsernameIndexRouteImport.update({
@@ -62,6 +89,21 @@ const UsernameYearRoute = UsernameYearRouteImport.update({
   id: '/$year',
   path: '/$year',
   getParentRoute: () => UsernameRoute,
+} as any)
+const UsernameWeekRoute = UsernameWeekRouteImport.update({
+  id: '/week',
+  path: '/week',
+  getParentRoute: () => UsernameRoute,
+} as any)
+const ApiCoverageRoute = ApiCoverageRouteImport.update({
+  id: '/api/coverage',
+  path: '/api/coverage',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiTelemetryRoute = ApiTelemetryRouteImport.update({
+  id: '/api/telemetry',
+  path: '/api/telemetry',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const CompareIndexRoute = CompareIndexRouteImport.update({
   id: '/',
@@ -98,9 +140,29 @@ const ApiCronIndexBoardRoute = ApiCronIndexBoardRouteImport.update({
   path: '/api/cron/index-board',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiDigestUnsubscribeRoute = ApiDigestUnsubscribeRouteImport.update({
+  id: '/api/digest/unsubscribe',
+  path: '/api/digest/unsubscribe',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiHeatmapSplatRoute = ApiHeatmapSplatRouteImport.update({
   id: '/api/heatmap/$',
   path: '/api/heatmap/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiMetricsHealthRoute = ApiMetricsHealthRouteImport.update({
+  id: '/api/metrics/health',
+  path: '/api/metrics/health',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiV1LeaderboardRoute = ApiV1LeaderboardRouteImport.update({
+  id: '/api/v1/leaderboard',
+  path: '/api/v1/leaderboard',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiWeeklyCardSplatRoute = ApiWeeklyCardSplatRouteImport.update({
+  id: '/api/weekly-card/$',
+  path: '/api/weekly-card/$',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CompareABRoute = CompareABRouteImport.update({
@@ -118,14 +180,30 @@ const UUsernameYearRoute = UUsernameYearRouteImport.update({
   path: '/$year',
   getParentRoute: () => UUsernameRoute,
 } as any)
+const UUsernameWeekRoute = UUsernameWeekRouteImport.update({
+  id: '/week',
+  path: '/week',
+  getParentRoute: () => UUsernameRoute,
+} as any)
+const ApiV1ProfilesUsernameRoute = ApiV1ProfilesUsernameRouteImport.update({
+  id: '/api/v1/profiles/$username',
+  path: '/api/v1/profiles/$username',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/$username': typeof UsernameRouteWithChildren
   '/board': typeof BoardRoute
+  '/communities': typeof CommunitiesRoute
   '/compare': typeof CompareRouteWithChildren
+  '/coverage': typeof CoverageRoute
   '/docs': typeof DocsRoute
+  '/settings': typeof SettingsRoute
   '/$username/$year': typeof UsernameYearRoute
+  '/$username/week': typeof UsernameWeekRoute
+  '/api/coverage': typeof ApiCoverageRoute
+  '/api/telemetry': typeof ApiTelemetryRoute
   '/embed/$username': typeof EmbedUsernameRoute
   '/u/$username': typeof UUsernameRouteWithChildren
   '/$username/': typeof UsernameIndexRoute
@@ -134,16 +212,28 @@ export interface FileRoutesByFullPath {
   '/api/calendar/$username': typeof ApiCalendarUsernameRoute
   '/api/card/$': typeof ApiCardSplatRoute
   '/api/cron/index-board': typeof ApiCronIndexBoardRoute
+  '/api/digest/unsubscribe': typeof ApiDigestUnsubscribeRoute
   '/api/heatmap/$': typeof ApiHeatmapSplatRoute
+  '/api/metrics/health': typeof ApiMetricsHealthRoute
+  '/api/v1/leaderboard': typeof ApiV1LeaderboardRoute
+  '/api/weekly-card/$': typeof ApiWeeklyCardSplatRoute
   '/compare/$a/$b': typeof CompareABRoute
   '/u/$username/$year': typeof UUsernameYearRoute
+  '/u/$username/week': typeof UUsernameWeekRoute
   '/u/$username/': typeof UUsernameIndexRoute
+  '/api/v1/profiles/$username': typeof ApiV1ProfilesUsernameRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/board': typeof BoardRoute
+  '/communities': typeof CommunitiesRoute
+  '/coverage': typeof CoverageRoute
   '/docs': typeof DocsRoute
+  '/settings': typeof SettingsRoute
   '/$username/$year': typeof UsernameYearRoute
+  '/$username/week': typeof UsernameWeekRoute
+  '/api/coverage': typeof ApiCoverageRoute
+  '/api/telemetry': typeof ApiTelemetryRoute
   '/embed/$username': typeof EmbedUsernameRoute
   '/$username': typeof UsernameIndexRoute
   '/compare': typeof CompareIndexRoute
@@ -151,19 +241,31 @@ export interface FileRoutesByTo {
   '/api/calendar/$username': typeof ApiCalendarUsernameRoute
   '/api/card/$': typeof ApiCardSplatRoute
   '/api/cron/index-board': typeof ApiCronIndexBoardRoute
+  '/api/digest/unsubscribe': typeof ApiDigestUnsubscribeRoute
   '/api/heatmap/$': typeof ApiHeatmapSplatRoute
+  '/api/metrics/health': typeof ApiMetricsHealthRoute
+  '/api/v1/leaderboard': typeof ApiV1LeaderboardRoute
+  '/api/weekly-card/$': typeof ApiWeeklyCardSplatRoute
   '/compare/$a/$b': typeof CompareABRoute
   '/u/$username/$year': typeof UUsernameYearRoute
+  '/u/$username/week': typeof UUsernameWeekRoute
   '/u/$username': typeof UUsernameIndexRoute
+  '/api/v1/profiles/$username': typeof ApiV1ProfilesUsernameRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/$username': typeof UsernameRouteWithChildren
   '/board': typeof BoardRoute
+  '/communities': typeof CommunitiesRoute
   '/compare': typeof CompareRouteWithChildren
+  '/coverage': typeof CoverageRoute
   '/docs': typeof DocsRoute
+  '/settings': typeof SettingsRoute
   '/$username/$year': typeof UsernameYearRoute
+  '/$username/week': typeof UsernameWeekRoute
+  '/api/coverage': typeof ApiCoverageRoute
+  '/api/telemetry': typeof ApiTelemetryRoute
   '/embed/$username': typeof EmbedUsernameRoute
   '/u/$username': typeof UUsernameRouteWithChildren
   '/$username/': typeof UsernameIndexRoute
@@ -172,10 +274,16 @@ export interface FileRoutesById {
   '/api/calendar/$username': typeof ApiCalendarUsernameRoute
   '/api/card/$': typeof ApiCardSplatRoute
   '/api/cron/index-board': typeof ApiCronIndexBoardRoute
+  '/api/digest/unsubscribe': typeof ApiDigestUnsubscribeRoute
   '/api/heatmap/$': typeof ApiHeatmapSplatRoute
+  '/api/metrics/health': typeof ApiMetricsHealthRoute
+  '/api/v1/leaderboard': typeof ApiV1LeaderboardRoute
+  '/api/weekly-card/$': typeof ApiWeeklyCardSplatRoute
   '/compare/$a/$b': typeof CompareABRoute
   '/u/$username/$year': typeof UUsernameYearRoute
+  '/u/$username/week': typeof UUsernameWeekRoute
   '/u/$username/': typeof UUsernameIndexRoute
+  '/api/v1/profiles/$username': typeof ApiV1ProfilesUsernameRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -183,9 +291,15 @@ export interface FileRouteTypes {
     | '/'
     | '/$username'
     | '/board'
+    | '/communities'
     | '/compare'
+    | '/coverage'
     | '/docs'
+    | '/settings'
     | '/$username/$year'
+    | '/$username/week'
+    | '/api/coverage'
+    | '/api/telemetry'
     | '/embed/$username'
     | '/u/$username'
     | '/$username/'
@@ -194,16 +308,28 @@ export interface FileRouteTypes {
     | '/api/calendar/$username'
     | '/api/card/$'
     | '/api/cron/index-board'
+    | '/api/digest/unsubscribe'
     | '/api/heatmap/$'
+    | '/api/metrics/health'
+    | '/api/v1/leaderboard'
+    | '/api/weekly-card/$'
     | '/compare/$a/$b'
     | '/u/$username/$year'
+    | '/u/$username/week'
     | '/u/$username/'
+    | '/api/v1/profiles/$username'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
     | '/board'
+    | '/communities'
+    | '/coverage'
     | '/docs'
+    | '/settings'
     | '/$username/$year'
+    | '/$username/week'
+    | '/api/coverage'
+    | '/api/telemetry'
     | '/embed/$username'
     | '/$username'
     | '/compare'
@@ -211,18 +337,30 @@ export interface FileRouteTypes {
     | '/api/calendar/$username'
     | '/api/card/$'
     | '/api/cron/index-board'
+    | '/api/digest/unsubscribe'
     | '/api/heatmap/$'
+    | '/api/metrics/health'
+    | '/api/v1/leaderboard'
+    | '/api/weekly-card/$'
     | '/compare/$a/$b'
     | '/u/$username/$year'
+    | '/u/$username/week'
     | '/u/$username'
+    | '/api/v1/profiles/$username'
   id:
     | '__root__'
     | '/'
     | '/$username'
     | '/board'
+    | '/communities'
     | '/compare'
+    | '/coverage'
     | '/docs'
+    | '/settings'
     | '/$username/$year'
+    | '/$username/week'
+    | '/api/coverage'
+    | '/api/telemetry'
     | '/embed/$username'
     | '/u/$username'
     | '/$username/'
@@ -231,25 +369,41 @@ export interface FileRouteTypes {
     | '/api/calendar/$username'
     | '/api/card/$'
     | '/api/cron/index-board'
+    | '/api/digest/unsubscribe'
     | '/api/heatmap/$'
+    | '/api/metrics/health'
+    | '/api/v1/leaderboard'
+    | '/api/weekly-card/$'
     | '/compare/$a/$b'
     | '/u/$username/$year'
+    | '/u/$username/week'
     | '/u/$username/'
+    | '/api/v1/profiles/$username'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   UsernameRoute: typeof UsernameRouteWithChildren
   BoardRoute: typeof BoardRoute
+  CommunitiesRoute: typeof CommunitiesRoute
   CompareRoute: typeof CompareRouteWithChildren
+  CoverageRoute: typeof CoverageRoute
   DocsRoute: typeof DocsRoute
+  SettingsRoute: typeof SettingsRoute
+  ApiCoverageRoute: typeof ApiCoverageRoute
+  ApiTelemetryRoute: typeof ApiTelemetryRoute
   EmbedUsernameRoute: typeof EmbedUsernameRoute
   UUsernameRoute: typeof UUsernameRouteWithChildren
   ApiBadgeSplatRoute: typeof ApiBadgeSplatRoute
   ApiCalendarUsernameRoute: typeof ApiCalendarUsernameRoute
   ApiCardSplatRoute: typeof ApiCardSplatRoute
   ApiCronIndexBoardRoute: typeof ApiCronIndexBoardRoute
+  ApiDigestUnsubscribeRoute: typeof ApiDigestUnsubscribeRoute
   ApiHeatmapSplatRoute: typeof ApiHeatmapSplatRoute
+  ApiMetricsHealthRoute: typeof ApiMetricsHealthRoute
+  ApiV1LeaderboardRoute: typeof ApiV1LeaderboardRoute
+  ApiWeeklyCardSplatRoute: typeof ApiWeeklyCardSplatRoute
+  ApiV1ProfilesUsernameRoute: typeof ApiV1ProfilesUsernameRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -275,6 +429,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof BoardRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/communities': {
+      id: '/communities'
+      path: '/communities'
+      fullPath: '/communities'
+      preLoaderRoute: typeof CommunitiesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/compare': {
       id: '/compare'
       path: '/compare'
@@ -282,11 +443,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof CompareRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/coverage': {
+      id: '/coverage'
+      path: '/coverage'
+      fullPath: '/coverage'
+      preLoaderRoute: typeof CoverageRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/docs': {
       id: '/docs'
       path: '/docs'
       fullPath: '/docs'
       preLoaderRoute: typeof DocsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/settings': {
+      id: '/settings'
+      path: '/settings'
+      fullPath: '/settings'
+      preLoaderRoute: typeof SettingsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/$username/': {
@@ -302,6 +477,27 @@ declare module '@tanstack/react-router' {
       fullPath: '/$username/$year'
       preLoaderRoute: typeof UsernameYearRouteImport
       parentRoute: typeof UsernameRoute
+    }
+    '/$username/week': {
+      id: '/$username/week'
+      path: '/week'
+      fullPath: '/$username/week'
+      preLoaderRoute: typeof UsernameWeekRouteImport
+      parentRoute: typeof UsernameRoute
+    }
+    '/api/coverage': {
+      id: '/api/coverage'
+      path: '/api/coverage'
+      fullPath: '/api/coverage'
+      preLoaderRoute: typeof ApiCoverageRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/telemetry': {
+      id: '/api/telemetry'
+      path: '/api/telemetry'
+      fullPath: '/api/telemetry'
+      preLoaderRoute: typeof ApiTelemetryRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/compare/': {
       id: '/compare/'
@@ -352,11 +548,39 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiCronIndexBoardRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/digest/unsubscribe': {
+      id: '/api/digest/unsubscribe'
+      path: '/api/digest/unsubscribe'
+      fullPath: '/api/digest/unsubscribe'
+      preLoaderRoute: typeof ApiDigestUnsubscribeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/heatmap/$': {
       id: '/api/heatmap/$'
       path: '/api/heatmap/$'
       fullPath: '/api/heatmap/$'
       preLoaderRoute: typeof ApiHeatmapSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/metrics/health': {
+      id: '/api/metrics/health'
+      path: '/api/metrics/health'
+      fullPath: '/api/metrics/health'
+      preLoaderRoute: typeof ApiMetricsHealthRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/v1/leaderboard': {
+      id: '/api/v1/leaderboard'
+      path: '/api/v1/leaderboard'
+      fullPath: '/api/v1/leaderboard'
+      preLoaderRoute: typeof ApiV1LeaderboardRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/weekly-card/$': {
+      id: '/api/weekly-card/$'
+      path: '/api/weekly-card/$'
+      fullPath: '/api/weekly-card/$'
+      preLoaderRoute: typeof ApiWeeklyCardSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/compare/$a/$b': {
@@ -380,16 +604,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof UUsernameYearRouteImport
       parentRoute: typeof UUsernameRoute
     }
+    '/u/$username/week': {
+      id: '/u/$username/week'
+      path: '/week'
+      fullPath: '/u/$username/week'
+      preLoaderRoute: typeof UUsernameWeekRouteImport
+      parentRoute: typeof UUsernameRoute
+    }
+    '/api/v1/profiles/$username': {
+      id: '/api/v1/profiles/$username'
+      path: '/api/v1/profiles/$username'
+      fullPath: '/api/v1/profiles/$username'
+      preLoaderRoute: typeof ApiV1ProfilesUsernameRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 interface UsernameRouteChildren {
   UsernameYearRoute: typeof UsernameYearRoute
+  UsernameWeekRoute: typeof UsernameWeekRoute
   UsernameIndexRoute: typeof UsernameIndexRoute
 }
 
 const UsernameRouteChildren: UsernameRouteChildren = {
   UsernameYearRoute: UsernameYearRoute,
+  UsernameWeekRoute: UsernameWeekRoute,
   UsernameIndexRoute: UsernameIndexRoute,
 }
 
@@ -412,11 +652,13 @@ const CompareRouteWithChildren =
 
 interface UUsernameRouteChildren {
   UUsernameYearRoute: typeof UUsernameYearRoute
+  UUsernameWeekRoute: typeof UUsernameWeekRoute
   UUsernameIndexRoute: typeof UUsernameIndexRoute
 }
 
 const UUsernameRouteChildren: UUsernameRouteChildren = {
   UUsernameYearRoute: UUsernameYearRoute,
+  UUsernameWeekRoute: UUsernameWeekRoute,
   UUsernameIndexRoute: UUsernameIndexRoute,
 }
 
@@ -428,15 +670,25 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   UsernameRoute: UsernameRouteWithChildren,
   BoardRoute: BoardRoute,
+  CommunitiesRoute: CommunitiesRoute,
   CompareRoute: CompareRouteWithChildren,
+  CoverageRoute: CoverageRoute,
   DocsRoute: DocsRoute,
+  SettingsRoute: SettingsRoute,
+  ApiCoverageRoute: ApiCoverageRoute,
+  ApiTelemetryRoute: ApiTelemetryRoute,
   EmbedUsernameRoute: EmbedUsernameRoute,
   UUsernameRoute: UUsernameRouteWithChildren,
   ApiBadgeSplatRoute: ApiBadgeSplatRoute,
   ApiCalendarUsernameRoute: ApiCalendarUsernameRoute,
   ApiCardSplatRoute: ApiCardSplatRoute,
   ApiCronIndexBoardRoute: ApiCronIndexBoardRoute,
+  ApiDigestUnsubscribeRoute: ApiDigestUnsubscribeRoute,
   ApiHeatmapSplatRoute: ApiHeatmapSplatRoute,
+  ApiMetricsHealthRoute: ApiMetricsHealthRoute,
+  ApiV1LeaderboardRoute: ApiV1LeaderboardRoute,
+  ApiWeeklyCardSplatRoute: ApiWeeklyCardSplatRoute,
+  ApiV1ProfilesUsernameRoute: ApiV1ProfilesUsernameRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
