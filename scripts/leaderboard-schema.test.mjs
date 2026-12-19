@@ -88,7 +88,8 @@ test("the indexer alone repairs the legacy schema before writing a profile", asy
   // Load the actual server worker without a web app, live providers, or a
   // configured production database. The guard and upsert use the injected SQL.
   const stubs = {
-    "@/lib/db": "export function getSql() { throw new Error('Unexpected database lookup'); }",
+    "@/lib/db":
+      "export function getSql() { throw new Error('Unexpected database lookup'); } export function invalidateBoardCache() {} export function getBoardCacheGeneration() { return 0; }",
     "./fetch.server": `
       export function hasGithubToken() { return false; }
       export function fetchCalendar() { throw new Error('Unexpected calendar fetch'); }

@@ -29,7 +29,9 @@ import { Route as ApiBadgeSplatRouteImport } from './routes/api/badge.$'
 import { Route as ApiCalendarUsernameRouteImport } from './routes/api/calendar.$username'
 import { Route as ApiCardSplatRouteImport } from './routes/api/card.$'
 import { Route as ApiCronIndexBoardRouteImport } from './routes/api/cron.index-board'
+import { Route as ApiCronSendDigestsRouteImport } from './routes/api/cron.send-digests'
 import { Route as ApiDigestUnsubscribeRouteImport } from './routes/api/digest.unsubscribe'
+import { Route as ApiDigestVerifyRouteImport } from './routes/api/digest.verify'
 import { Route as ApiHeatmapSplatRouteImport } from './routes/api/heatmap.$'
 import { Route as ApiMetricsHealthRouteImport } from './routes/api/metrics.health'
 import { Route as ApiV1LeaderboardRouteImport } from './routes/api/v1.leaderboard'
@@ -140,9 +142,19 @@ const ApiCronIndexBoardRoute = ApiCronIndexBoardRouteImport.update({
   path: '/api/cron/index-board',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiCronSendDigestsRoute = ApiCronSendDigestsRouteImport.update({
+  id: '/api/cron/send-digests',
+  path: '/api/cron/send-digests',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiDigestUnsubscribeRoute = ApiDigestUnsubscribeRouteImport.update({
   id: '/api/digest/unsubscribe',
   path: '/api/digest/unsubscribe',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiDigestVerifyRoute = ApiDigestVerifyRouteImport.update({
+  id: '/api/digest/verify',
+  path: '/api/digest/verify',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiHeatmapSplatRoute = ApiHeatmapSplatRouteImport.update({
@@ -212,7 +224,9 @@ export interface FileRoutesByFullPath {
   '/api/calendar/$username': typeof ApiCalendarUsernameRoute
   '/api/card/$': typeof ApiCardSplatRoute
   '/api/cron/index-board': typeof ApiCronIndexBoardRoute
+  '/api/cron/send-digests': typeof ApiCronSendDigestsRoute
   '/api/digest/unsubscribe': typeof ApiDigestUnsubscribeRoute
+  '/api/digest/verify': typeof ApiDigestVerifyRoute
   '/api/heatmap/$': typeof ApiHeatmapSplatRoute
   '/api/metrics/health': typeof ApiMetricsHealthRoute
   '/api/v1/leaderboard': typeof ApiV1LeaderboardRoute
@@ -241,7 +255,9 @@ export interface FileRoutesByTo {
   '/api/calendar/$username': typeof ApiCalendarUsernameRoute
   '/api/card/$': typeof ApiCardSplatRoute
   '/api/cron/index-board': typeof ApiCronIndexBoardRoute
+  '/api/cron/send-digests': typeof ApiCronSendDigestsRoute
   '/api/digest/unsubscribe': typeof ApiDigestUnsubscribeRoute
+  '/api/digest/verify': typeof ApiDigestVerifyRoute
   '/api/heatmap/$': typeof ApiHeatmapSplatRoute
   '/api/metrics/health': typeof ApiMetricsHealthRoute
   '/api/v1/leaderboard': typeof ApiV1LeaderboardRoute
@@ -274,7 +290,9 @@ export interface FileRoutesById {
   '/api/calendar/$username': typeof ApiCalendarUsernameRoute
   '/api/card/$': typeof ApiCardSplatRoute
   '/api/cron/index-board': typeof ApiCronIndexBoardRoute
+  '/api/cron/send-digests': typeof ApiCronSendDigestsRoute
   '/api/digest/unsubscribe': typeof ApiDigestUnsubscribeRoute
+  '/api/digest/verify': typeof ApiDigestVerifyRoute
   '/api/heatmap/$': typeof ApiHeatmapSplatRoute
   '/api/metrics/health': typeof ApiMetricsHealthRoute
   '/api/v1/leaderboard': typeof ApiV1LeaderboardRoute
@@ -308,7 +326,9 @@ export interface FileRouteTypes {
     | '/api/calendar/$username'
     | '/api/card/$'
     | '/api/cron/index-board'
+    | '/api/cron/send-digests'
     | '/api/digest/unsubscribe'
+    | '/api/digest/verify'
     | '/api/heatmap/$'
     | '/api/metrics/health'
     | '/api/v1/leaderboard'
@@ -337,7 +357,9 @@ export interface FileRouteTypes {
     | '/api/calendar/$username'
     | '/api/card/$'
     | '/api/cron/index-board'
+    | '/api/cron/send-digests'
     | '/api/digest/unsubscribe'
+    | '/api/digest/verify'
     | '/api/heatmap/$'
     | '/api/metrics/health'
     | '/api/v1/leaderboard'
@@ -369,7 +391,9 @@ export interface FileRouteTypes {
     | '/api/calendar/$username'
     | '/api/card/$'
     | '/api/cron/index-board'
+    | '/api/cron/send-digests'
     | '/api/digest/unsubscribe'
+    | '/api/digest/verify'
     | '/api/heatmap/$'
     | '/api/metrics/health'
     | '/api/v1/leaderboard'
@@ -398,7 +422,9 @@ export interface RootRouteChildren {
   ApiCalendarUsernameRoute: typeof ApiCalendarUsernameRoute
   ApiCardSplatRoute: typeof ApiCardSplatRoute
   ApiCronIndexBoardRoute: typeof ApiCronIndexBoardRoute
+  ApiCronSendDigestsRoute: typeof ApiCronSendDigestsRoute
   ApiDigestUnsubscribeRoute: typeof ApiDigestUnsubscribeRoute
+  ApiDigestVerifyRoute: typeof ApiDigestVerifyRoute
   ApiHeatmapSplatRoute: typeof ApiHeatmapSplatRoute
   ApiMetricsHealthRoute: typeof ApiMetricsHealthRoute
   ApiV1LeaderboardRoute: typeof ApiV1LeaderboardRoute
@@ -548,11 +574,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiCronIndexBoardRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/cron/send-digests': {
+      id: '/api/cron/send-digests'
+      path: '/api/cron/send-digests'
+      fullPath: '/api/cron/send-digests'
+      preLoaderRoute: typeof ApiCronSendDigestsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/digest/unsubscribe': {
       id: '/api/digest/unsubscribe'
       path: '/api/digest/unsubscribe'
       fullPath: '/api/digest/unsubscribe'
       preLoaderRoute: typeof ApiDigestUnsubscribeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/digest/verify': {
+      id: '/api/digest/verify'
+      path: '/api/digest/verify'
+      fullPath: '/api/digest/verify'
+      preLoaderRoute: typeof ApiDigestVerifyRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/heatmap/$': {
@@ -683,7 +723,9 @@ const rootRouteChildren: RootRouteChildren = {
   ApiCalendarUsernameRoute: ApiCalendarUsernameRoute,
   ApiCardSplatRoute: ApiCardSplatRoute,
   ApiCronIndexBoardRoute: ApiCronIndexBoardRoute,
+  ApiCronSendDigestsRoute: ApiCronSendDigestsRoute,
   ApiDigestUnsubscribeRoute: ApiDigestUnsubscribeRoute,
+  ApiDigestVerifyRoute: ApiDigestVerifyRoute,
   ApiHeatmapSplatRoute: ApiHeatmapSplatRoute,
   ApiMetricsHealthRoute: ApiMetricsHealthRoute,
   ApiV1LeaderboardRoute: ApiV1LeaderboardRoute,

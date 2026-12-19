@@ -2006,7 +2006,14 @@ function StatCard({
         ) : (
           <>
             <div className="flex items-end justify-between gap-2">
-              <p className="min-w-0 truncate font-mono text-2xl leading-none font-semibold tabular-nums sm:text-3xl">
+              <p
+                className={cn(
+                  "min-w-0 font-mono leading-none font-semibold tabular-nums",
+                  value.length >= 7
+                    ? "text-xl sm:text-2xl"
+                    : "truncate text-2xl sm:text-3xl",
+                )}
+              >
                 {value}
               </p>
               {visual ? <div className="shrink-0">{visual}</div> : null}
