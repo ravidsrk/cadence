@@ -1,3 +1,5 @@
+import type { ProvenanceMetadata } from "./provenance.ts";
+
 export type DayCount = {
   date: string;
   count: number;
@@ -10,6 +12,7 @@ export type GithubProfile = {
   avatarUrl: string;
   htmlUrl: string;
   bio: string | null;
+  githubUserId?: number | null;
 };
 
 export type CalendarStats = {
@@ -31,6 +34,7 @@ export type CalendarPayload = {
   range: { from: string; to: string };
   days: DayCount[];
   stats: CalendarStats;
+  provenance?: ProvenanceMetadata;
 };
 
 export type DayCommit = {
@@ -66,6 +70,7 @@ export type DayCommitsPayload = {
   mergedIncomplete: boolean;
   merged: DayPull[];
   mergedError?: string;
+  provenance?: ProvenanceMetadata;
 };
 
 export type GithubFnError = {
