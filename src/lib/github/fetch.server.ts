@@ -2,6 +2,11 @@ import { execFileSync } from "node:child_process";
 import { assignLevels, computeStats } from "./stats";
 import { countCommits } from "./commits";
 import {
+  METRIC_VERSION,
+  sanitizePublicDayCommits,
+  type DataSource,
+} from "./provenance";
+import {
   parseMergedPulls,
   mergedPullQueries,
   searchPageCount,
@@ -169,20 +174,34 @@ export function hasGithubToken(): boolean {
 /**
  * Shared GraphQL POST for server callers (leaderboard indexer). Returns the
  * parsed body even on partial GraphQL errors — batched queries rely on
- * per-alias data surviving a sibling timeout. Null only on transport failure
- * or a non-2xx without a usable body.
+ * per-alias data surviving a sibling timeout. Also extracts HTTP rate-limit
+ * and Retry-After headers for adaptive backoff (#7).
  */
 export async function githubGraphql(
   query: string,
   variables: Record<string, unknown>,
   timeoutMs = 25_000,
-): Promise<{ status: number; body: unknown }> {
+  signal?: AbortSignal,
+): Promise<{
+  status: number;
+  body: unknown;
+  retryAfterSec: number | null;
+  rateRemaining: number | null;
+  rateResetAt: string | null;
+  timedOut: boolean;
+  latencyMs: number;
+}> {
+  const started = Date.now();
+  const buildSignal = () => {
+    const timeout = AbortSignal.timeout(timeoutMs);
+    return signal ? AbortSignal.any([timeout, signal]) : timeout;
+  };
   const post = (includeAuth: boolean) =>
     fetch("https://api.github.com/graphql", {
       method: "POST",
       headers: { ...githubHeaders(includeAuth), "Content-Type": "application/json" },
       body: JSON.stringify({ query, variables }),
-      signal: AbortSignal.timeout(timeoutMs),
+      signal: buildSignal(),
     });
   try {
     let res = await post(true);
@@ -190,18 +209,93 @@ export async function githubGraphql(
       resolvedToken = null;
       res = await post(false);
     }
+    const retryAfterRaw = res.headers.get("retry-after");
+    const retryAfterSec = retryAfterRaw && Number.isFinite(Number(retryAfterRaw))
+      ? Math.max(1, Math.round(Number(retryAfterRaw)))
+      : null;
+    const remRaw = res.headers.get("x-ratelimit-remaining");
+    const rateRemaining = remRaw !== null && Number.isFinite(Number(remRaw))
+      ? Number(remRaw)
+      : null;
+    const resetRaw = res.headers.get("x-ratelimit-reset");
+    const rateResetAt = resetRaw && Number.isFinite(Number(resetRaw))
+      ? new Date(Number(resetRaw) * 1000).toISOString()
+      : null;
     const text = await res.text();
+    const latencyMs = Date.now() - started;
     try {
-      return { status: res.status, body: JSON.parse(text) as unknown };
+      return {
+        status: res.status,
+        body: JSON.parse(text) as unknown,
+        retryAfterSec,
+        rateRemaining,
+        rateResetAt,
+        timedOut: false,
+        latencyMs,
+      };
     } catch {
-      return { status: res.status, body: null };
+      return {
+        status: res.status,
+        body: null,
+        retryAfterSec,
+        rateRemaining,
+        rateResetAt,
+        timedOut: false,
+        latencyMs,
+      };
     }
-  } catch {
-    return { status: 503, body: null };
+  } catch (err) {
+    const timedOut =
+      err instanceof Error &&
+      (err.name === "TimeoutError" || err.name === "AbortError");
+    return {
+      status: 503,
+      body: null,
+      retryAfterSec: null,
+      rateRemaining: null,
+      rateResetAt: null,
+      timedOut,
+      latencyMs: Date.now() - started,
+    };
   }
 }
 
+export function invalidateProfileCaches(username: string): void {
+  const lower = username.trim().toLowerCase();
+  for (const key of cache.keys()) {
+    if (key.includes(`:${lower}:`) || key.endsWith(`:${lower}`)) {
+      cache.delete(key);
+    }
+  }
+  for (const key of staleCalendarCache.keys()) {
+    if (key.startsWith(`${lower}:`)) {
+      staleCalendarCache.delete(key);
+    }
+  }
+}
+
+export async function fetchGithubUserIdentity(username: string): Promise<{
+  githubUserId: number;
+  login: string;
+  bio: string | null;
+  type: string;
+} | null> {
+  const res = await githubJson<GithubUser & { id?: number }>(
+    `https://api.github.com/users/${encodeURIComponent(username.trim())}`,
+  );
+  if (res.status >= 400 || !res.body?.login || typeof res.body.id !== "number") {
+    return null;
+  }
+  return {
+    githubUserId: res.body.id,
+    login: res.body.login,
+    bio: res.body.bio ?? null,
+    type: res.body.type ?? "User",
+  };
+}
+
 type GithubUser = {
+  id?: number;
   login?: string;
   name?: string | null;
   avatar_url?: string;
@@ -327,6 +421,7 @@ export async function fetchCalendar(input: {
               avatarUrl: user.avatar_url ?? stubProfile(user.login).avatarUrl,
               htmlUrl: user.html_url ?? `https://github.com/${user.login}`,
               bio: user.bio ?? null,
+              githubUserId: typeof user.id === "number" ? user.id : null,
             }
           : (previousProfile ?? stubProfile(username));
 
@@ -377,12 +472,14 @@ export async function fetchCalendar(input: {
         priorPeriodLabel = "prior 12 months";
       }
 
-      const [days, rawPriorTotal] = await Promise.all([
+      const [loadedDays, rawPriorTotal] = await Promise.all([
         loadDays(profile.login, from, to, year),
         priorFrom && priorTo
           ? loadPriorTotal(profile.login, priorFrom, priorTo)
           : Promise.resolve(null),
       ]);
+      const days = loadedDays.days;
+      const calendarSource: DataSource = loadedDays.source;
 
       const clipped = assignLevels(days.filter((d) => d.date <= input.today));
       if (clipped.length === 0) {
@@ -427,6 +524,13 @@ export async function fetchCalendar(input: {
           ...baseStats,
           priorTotal,
           priorPeriodLabel: priorTotal !== null ? priorPeriodLabel : null,
+        },
+        provenance: {
+          dataSource: calendarSource,
+          visibilityScope: "public-plus-anonymous-restricted",
+          completeness: "calendar-only",
+          observedAt: new Date().toISOString(),
+          metricVersion: METRIC_VERSION,
         },
       };
       setBoundedMap(
@@ -529,10 +633,13 @@ async function loadDays(
   from: string,
   to: string,
   year?: number,
-) {
+): Promise<{ days: Array<{ date: string; count: number; level: number }>; source: DataSource }> {
   if (year) {
     const yearDays = await loadYearDays(login, year);
-    return yearDays.filter((d) => d.date >= from && d.date <= to);
+    return {
+      days: yearDays.filter((d) => d.date >= from && d.date <= to),
+      source: "html-calendar",
+    };
   }
 
   const contribUrl = `https://github.com/users/${encodeURIComponent(login)}/contributions`;
@@ -550,7 +657,7 @@ async function loadDays(
       const parsed = parseContributionHtml(html).filter(
         (d) => d.date >= from && d.date <= to,
       );
-      if (parsed.length > 0) return parsed;
+      if (parsed.length > 0) return { days: parsed, source: "html-calendar" };
     }
   } catch {
     // fall through to the public JSON mirror
@@ -562,13 +669,16 @@ async function loadDays(
       headers: { Accept: "application/json", "User-Agent": UA },
       signal: AbortSignal.timeout(8000),
     });
-    if (!res.ok) return [];
+    if (!res.ok) return { days: [], source: "jogruber-mirror" };
     const json = (await res.json()) as {
       contributions?: Array<{ date?: string; count?: number; level?: number }>;
     };
-    return parseJogruber(json).filter((d) => d.date >= from && d.date <= to);
+    return {
+      days: parseJogruber(json).filter((d) => d.date >= from && d.date <= to),
+      source: "jogruber-mirror",
+    };
   } catch {
-    return [];
+    return { days: [], source: "jogruber-mirror" };
   }
 }
 
@@ -860,25 +970,40 @@ export async function fetchDayCommits(input: {
         });
 
         if (gqlPulls) {
-          return {
-            date,
-            total: counted.total,
-            publicTotal: counted.publicTotal,
-            privateTotal: counted.privateTotal,
-            incomplete: commitsRes.incomplete,
-            commits,
-            commitsError: commitsLimited
-              ? "GitHub commit search is rate-limited. The heatmap still works."
-              : commitsFailed
-                ? "Could not load public commits for that day."
-                : undefined,
-            mergedTotal: gqlPulls.mergedTotal,
-            mergedPublicTotal: gqlPulls.mergedPublicTotal,
-            mergedPrivateTotal: gqlPulls.mergedPrivateTotal,
-            openedPrsTotal: gqlPulls.openedPrsTotal,
-            mergedIncomplete: gqlPulls.incomplete,
-            merged: gqlPulls.merged,
-          };
+          return sanitizePublicDayCommits(
+            {
+              date,
+              total: counted.total,
+              publicTotal: counted.publicTotal,
+              privateTotal: counted.privateTotal,
+              incomplete: commitsRes.incomplete,
+              commits,
+              commitsError: commitsLimited
+                ? "GitHub commit search is rate-limited. The heatmap still works."
+                : commitsFailed
+                  ? "Could not load public commits for that day."
+                  : undefined,
+              mergedTotal: gqlPulls.mergedTotal,
+              mergedPublicTotal: gqlPulls.mergedPublicTotal,
+              mergedPrivateTotal: gqlPulls.mergedPrivateTotal,
+              openedPrsTotal: gqlPulls.openedPrsTotal,
+              mergedIncomplete: gqlPulls.incomplete,
+              merged: gqlPulls.merged,
+              provenance: {
+                dataSource: "graphql",
+                visibilityScope: "public-only",
+                completeness:
+                  commitsRes.incomplete || gqlPulls.incomplete
+                    ? "capped"
+                    : commitsFailed
+                      ? "partial"
+                      : "complete",
+                observedAt: new Date().toISOString(),
+                metricVersion: METRIC_VERSION,
+              },
+            },
+            { allowAnonymousPrivateCounts: false },
+          );
         }
 
         const [openedRes, mergedRes, createdRes] = await Promise.all([
@@ -924,31 +1049,46 @@ export async function fetchDayCommits(input: {
           ? merged.length
           : Math.max(merged.length, openedTotal, mergedByTotal);
 
-        return {
-          date,
-          total: counted.total,
-          publicTotal: counted.publicTotal,
-          privateTotal: counted.privateTotal,
-          incomplete: commitsRes.incomplete,
-          commits,
-          commitsError: commitsLimited
-            ? "GitHub commit search is rate-limited. The heatmap still works."
-            : commitsFailed
-              ? "Could not load public commits for that day."
-              : undefined,
-          mergedTotal,
-          mergedPublicTotal: mergedTotal,
-          mergedPrivateTotal: 0,
-          openedPrsTotal: createdTotal,
-          mergedIncomplete:
-            !bothComplete || openedRes.incomplete || mergedRes.incomplete,
-          merged,
-          mergedError: mergedLimited
-            ? "GitHub PR search is rate-limited."
-            : mergedFailed
-              ? "Could not load merged pull requests for that day."
-              : undefined,
-        };
+        return sanitizePublicDayCommits(
+          {
+            date,
+            total: counted.total,
+            publicTotal: counted.publicTotal,
+            privateTotal: counted.privateTotal,
+            incomplete: commitsRes.incomplete,
+            commits,
+            commitsError: commitsLimited
+              ? "GitHub commit search is rate-limited. The heatmap still works."
+              : commitsFailed
+                ? "Could not load public commits for that day."
+                : undefined,
+            mergedTotal,
+            mergedPublicTotal: mergedTotal,
+            mergedPrivateTotal: 0,
+            openedPrsTotal: createdTotal,
+            mergedIncomplete:
+              !bothComplete || openedRes.incomplete || mergedRes.incomplete,
+            merged,
+            mergedError: mergedLimited
+              ? "GitHub PR search is rate-limited."
+              : mergedFailed
+                ? "Could not load merged pull requests for that day."
+                : undefined,
+            provenance: {
+              dataSource: "html-calendar",
+              visibilityScope: "public-only",
+              completeness:
+                commitsRes.incomplete || !bothComplete
+                  ? "capped"
+                  : commitsFailed || mergedFailed
+                    ? "partial"
+                    : "complete",
+              observedAt: new Date().toISOString(),
+              metricVersion: METRIC_VERSION,
+            },
+          },
+          { allowAnonymousPrivateCounts: false },
+        );
       },
       (value) =>
         !value.commitsError?.includes("rate-limited") &&
