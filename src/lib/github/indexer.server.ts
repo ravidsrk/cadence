@@ -12,7 +12,7 @@
  * - Calibrated eligibility states honoring operator overrides & persistent suppression (#15, #17)
  */
 import crypto from "node:crypto";
-import { assertDurableProductionStorage, getDbDiagnostics, getSql, type Sql } from "@/lib/db";
+import { assertDurableProductionStorage, getDbDiagnostics, getSql, invalidateBoardCache, type Sql } from "@/lib/db";
 import { BOARD_SEEDS } from "./board";
 import {
   canCallProviderForBackground,
@@ -1351,6 +1351,8 @@ export async function upsertIndexedProfile(
   if (user.languages.length > 0) {
     await syncProfileLanguages(sql, lower, user.languages, "graphql-public-repos", observedAt);
   }
+
+  invalidateBoardCache(sql);
 
   return {
     indexed: true,

@@ -12,7 +12,7 @@
  * - No global 10,000-profile admission cap.
  * - Public add/discover actions enqueue bounded jobs without firing global sweeps.
  */
-import { getSql, type Sql } from "@/lib/db";
+import { getBoardCacheGeneration, getSql, invalidateBoardCache, type Sql } from "@/lib/db";
 import {
   evaluateRecallBenchmark,
   type RecallEvaluation,
@@ -227,6 +227,7 @@ export async function persistCalendarSnapshot(
     `;
 
     await syncDailyActivityRows(sql, lower, calendar.days);
+    invalidateBoardSummaryCache(sql);
     return true;
   } catch {
     return false;
@@ -419,6 +420,92 @@ function parseRecentCounts(raw: number[] | string | null): number[] {
   return [];
 }
 
+type BoardSummaryCacheEntry = {
+  generation: number;
+  populationTotal: number;
+  asOf: string;
+  cohortCounts: Record<string, number>;
+  expiresAt: number;
+};
+
+const BOARD_SUMMARY_TTL_MS = 15_000;
+const boardSummaryCache = new WeakMap<object, BoardSummaryCacheEntry>();
+
+/** Clear cached aggregate population/cohort counts after writes or suppression. */
+export function invalidateBoardSummaryCache(sql?: Sql): void {
+  if (sql) {
+    boardSummaryCache.delete(sql);
+    invalidateBoardCache(sql);
+  }
+}
+
+async function loadBoardSummary(
+  sql: Sql,
+  eligibleFilter: string,
+  bypassCache = false,
+): Promise<{ populationTotal: number; asOf: string; cohortCounts: Record<string, number> }> {
+  const now = Date.now();
+  const generation = getBoardCacheGeneration(sql);
+  if (!bypassCache) {
+    const cached = boardSummaryCache.get(sql);
+    if (cached && cached.generation === generation && cached.expiresAt > now) {
+      return {
+        populationTotal: cached.populationTotal,
+        asOf: cached.asOf,
+        cohortCounts: cached.cohortCounts,
+      };
+    }
+  }
+
+  const [popRows, langCountRows, unknownRows] = await Promise.all([
+    sql.query<{ n: number; max_obs: string | Date | null }>(
+      `select count(*)::int as n, max(coalesce(bp.observed_at, bp.indexed_at)) as max_obs
+       from board_profiles bp
+       where ${eligibleFilter}`,
+    ),
+    sql
+      .query<{ lang: string; n: number }>(
+        `select lang, count(*)::int as n
+         from board_profiles bp, unnest(bp.primary_languages) as lang
+         where ${eligibleFilter}
+         group by lang
+         order by n desc
+         limit 16`,
+      )
+      .catch(() => []),
+    sql
+      .query<{ n: number }>(
+        `select count(*)::int as n from board_profiles bp
+         where ${eligibleFilter} and coalesce(cardinality(bp.primary_languages), 0) = 0`,
+      )
+      .catch(() => []),
+  ]);
+
+  const populationTotal = Number(popRows[0]?.n ?? 0);
+  const asOfRaw = popRows[0]?.max_obs;
+  const asOf =
+    asOfRaw instanceof Date
+      ? asOfRaw.toISOString()
+      : asOfRaw
+        ? String(asOfRaw)
+        : new Date().toISOString();
+
+  const cohortCounts: Record<string, number> = { "": populationTotal };
+  for (const r of langCountRows) cohortCounts[r.lang] = Number(r.n);
+  cohortCounts.unknown = Number(unknownRows[0]?.n ?? 0);
+
+  if (populationTotal > 0) {
+    boardSummaryCache.set(sql, {
+      generation,
+      populationTotal,
+      asOf,
+      cohortCounts,
+      expiresAt: now + BOARD_SUMMARY_TTL_MS,
+    });
+  }
+  return { populationTotal, asOf, cohortCounts };
+}
+
 /**
  * Authoritative SQL leaderboard loader (#4, #12, #13, #14).
  * Never fetches GitHub on cache hit; returns compact summary rows; preserves
@@ -449,19 +536,10 @@ export async function loadBoard(
     and bp.eligibility_state in ('eligible', 'human_reviewed', 'suspected_automation', 'inactive')
     and bp.calendar_json is not null`;
 
-  const popRows = await sql.query<{ n: number; max_obs: string | Date | null }>(
-    `select count(*)::int as n, max(coalesce(bp.observed_at, bp.indexed_at)) as max_obs
-     from board_profiles bp
-     where ${eligibleFilter}`,
+  const { populationTotal, asOf, cohortCounts } = await loadBoardSummary(
+    sql,
+    eligibleFilter,
   );
-  const populationTotal = Number(popRows[0]?.n ?? 0);
-  const asOfRaw = popRows[0]?.max_obs;
-  const asOf =
-    asOfRaw instanceof Date
-      ? asOfRaw.toISOString()
-      : asOfRaw
-        ? String(asOfRaw)
-        : new Date().toISOString();
 
   // Cold start (fresh empty preview DB): hydrate initial seeds once so first visit isn't blank
   if (populationTotal === 0 && offset === 0 && !sqlOverride) {
@@ -483,6 +561,7 @@ export async function loadBoard(
         priority: SOURCE_PRIORITY.seed,
       })),
     ).catch(() => 0);
+    invalidateBoardSummaryCache(sql);
     // Re-query authoritatively after cold seed
     const afterSeed = await sql.query<{ n: number }>(
       `select count(*)::int as n from board_profiles bp where ${eligibleFilter}`,
@@ -498,6 +577,7 @@ export async function loadBoard(
     window,
     Boolean(date),
   );
+  const isPrimaryScore12m = sortExpr === "bp.score_12m";
 
   // Build parameterized WHERE clauses shared by COUNT and SELECT
   const params: unknown[] = [];
@@ -517,7 +597,7 @@ export async function loadBoard(
     whereParts.push(`coalesce(cardinality(bp.primary_languages), 0) = 0`);
   } else if (cohort) {
     const pCohort = nextParam(cohort);
-    whereParts.push(`${pCohort} = any(bp.primary_languages)`);
+    whereParts.push(`bp.primary_languages @> array[${pCohort}]::text[]`);
   }
   if (archetype) {
     const pArch = nextParam(archetype);
@@ -532,14 +612,23 @@ export async function loadBoard(
 
   const baseWhere = whereParts.join(" and ");
 
-  // Total matching the active filters (same population for rank, total, hasMore)
-  const filteredTotalRows = await sql.query<{ n: number }>(
-    `select count(*)::int as n from board_profiles bp ${joinClause} where ${baseWhere}`,
-    params,
-  );
-  const filteredTotal = Number(filteredTotalRows[0]?.n ?? 0);
+  // Total matching the active filters (same population for rank, total, hasMore).
+  // Reuse cached population / cohort counts when no additional search or archetype
+  // filter is active so 100k+ warm queries stay sub-20ms (#12).
+  let filteredTotal: number;
+  if (!archetype && !q && !cohort) {
+    filteredTotal = populationTotal;
+  } else if (!archetype && !q && cohort && cohortCounts[cohort] !== undefined) {
+    filteredTotal = cohortCounts[cohort];
+  } else {
+    const filteredTotalRows = await sql.query<{ n: number }>(
+      `select count(*)::int as n from board_profiles bp ${joinClause} where ${baseWhere}`,
+      params,
+    );
+    filteredTotal = Number(filteredTotalRows[0]?.n ?? 0);
+  }
 
-  // Keyset cursor predicate (when cursor is supplied) for O(log N) stable pagination (#12)
+  // Keyset cursor predicate (when cursor is supplied) aligned with partial indexes (#12)
   const queryParams = [...params];
   const nextQParam = (val: unknown) => {
     queryParams.push(val);
@@ -547,17 +636,27 @@ export async function loadBoard(
   };
   let cursorWhere = "";
   if (decodedCursor) {
-    const pS12 = nextQParam(decodedCursor.s12);
     const pUser = nextQParam(decodedCursor.u);
-    if (decodedCursor.v === null) {
-      // Previous row had NULL primary metric (NULLS LAST): only later NULL rows remain
-      cursorWhere = `and (${sortExpr} is null and (bp.score_12m < ${pS12} or (bp.score_12m = ${pS12} and bp.username > ${pUser})))`;
+    if (isPrimaryScore12m) {
+      const pVal = nextQParam(decodedCursor.v ?? decodedCursor.s12);
+      cursorWhere = `and (bp.score_12m < ${pVal} or (bp.score_12m = ${pVal} and bp.username > ${pUser}))`;
     } else {
-      const pVal = nextQParam(decodedCursor.v);
-      const nullTail = sortNullable ? `(${sortExpr} is null) or ` : "";
-      cursorWhere = `and (${nullTail}(${sortExpr} < ${pVal}) or (${sortExpr} = ${pVal} and (bp.score_12m < ${pS12} or (bp.score_12m = ${pS12} and bp.username > ${pUser}))))`;
+      const pS12 = nextQParam(decodedCursor.s12);
+      if (decodedCursor.v === null) {
+        cursorWhere = `and (${sortExpr} is null and (bp.score_12m < ${pS12} or (bp.score_12m = ${pS12} and bp.username > ${pUser})))`;
+      } else {
+        const pVal = nextQParam(decodedCursor.v);
+        const nullTail = sortNullable ? `(${sortExpr} is null) or ` : "";
+        cursorWhere = `and (${nullTail}(${sortExpr} < ${pVal}) or (${sortExpr} = ${pVal} and (bp.score_12m < ${pS12} or (bp.score_12m = ${pS12} and bp.username > ${pUser}))))`;
+      }
     }
   }
+
+  const orderClause = isPrimaryScore12m
+    ? "bp.score_12m desc, bp.username asc"
+    : sortNullable
+      ? `${sortExpr} desc nulls last, bp.score_12m desc, bp.username asc`
+      : `${sortExpr} desc, bp.score_12m desc, bp.username asc`;
 
   const pLimit = nextQParam(limit + 1); // fetch 1 extra row to compute exact hasMore
   const offsetClause = decodedCursor ? "" : `offset ${nextQParam(offset)}`;
@@ -589,7 +688,7 @@ export async function loadBoard(
      from board_profiles bp
      ${joinClause}
      where ${baseWhere} ${cursorWhere}
-     order by ${sortExpr} desc nulls last, bp.score_12m desc, bp.username asc
+     order by ${orderClause}
      limit ${pLimit} ${offsetClause}`,
     queryParams,
   );
@@ -672,23 +771,6 @@ export async function loadBoard(
       entry.rankDelta = deltas.get(entry.username.toLowerCase()) ?? null;
     }
   }
-
-  // Compute server-side cohort population counts for UI cohort badges (#14)
-  const cohortCounts: Record<string, number> = { "": populationTotal };
-  const langCountRows = await sql.query<{ lang: string; n: number }>(
-    `select lang, count(*)::int as n
-     from board_profiles bp, unnest(bp.primary_languages) as lang
-     where ${eligibleFilter}
-     group by lang
-     order by n desc
-     limit 16`,
-  ).catch(() => []);
-  for (const r of langCountRows) cohortCounts[r.lang] = Number(r.n);
-  const unknownRows = await sql.query<{ n: number }>(
-    `select count(*)::int as n from board_profiles bp
-     where ${eligibleFilter} and coalesce(cardinality(bp.primary_languages), 0) = 0`,
-  ).catch(() => []);
-  cohortCounts.unknown = Number(unknownRows[0]?.n ?? 0);
 
   const lastRow = pageRows[pageRows.length - 1];
   const nextCursor =

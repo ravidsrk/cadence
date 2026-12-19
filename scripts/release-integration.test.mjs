@@ -781,36 +781,65 @@ test("M1–M4 PGLite integration: queue refresh, atomic leases, 250-profile mult
   assert.equal(unverifiedSend.status, "not_eligible");
   assert.equal(sendCalls, 0);
 
-  // Verify -> first send succeeds, duplicate run skips!
+  // Verify -> Resend adapter receives decrypted email + RFC 8058 List-Unsubscribe, duplicate skips!
+  let capturedResendReq = null;
+  const mockResend = digestServer.createResendDigestAdapter({
+    apiKey: "re_test_mock_key",
+    fromEmail: "Cadence <digests@example.com>",
+    fetchImpl: async (url, init) => {
+      sendCalls += 1;
+      capturedResendReq = { url, body: JSON.parse(String(init.body)), auth: init.headers.Authorization };
+      return new Response(JSON.stringify({ id: "msg_123" }), { status: 200 });
+    },
+  });
+
   const vRes = await digestServer.verifyDigestSubscription(sub.verificationToken, sql);
   assert.equal(vRes.ok, true);
   const firstSend = await digestServer.deliverDigestIdempotent(sql, {
     subscriptionId: sub.subscriptionId,
     recap,
-    adapter: fakeAdapter,
+    adapter: mockResend,
   });
   assert.equal(firstSend.status, "sent");
   assert.equal(sendCalls, 1);
+  assert.equal(capturedResendReq.body.to[0], "dev@example.com");
+  assert.ok(capturedResendReq.body.headers["List-Unsubscribe"]);
 
   const dupSend = await digestServer.deliverDigestIdempotent(sql, {
     subscriptionId: sub.subscriptionId,
     recap,
-    adapter: fakeAdapter,
+    adapter: mockResend,
   });
   assert.equal(dupSend.status, "duplicate_skipped");
   assert.equal(sendCalls, 1);
 
-  // Unsubscribe takes effect immediately before next week's send
+  // Batch runner also respects idempotence for the same week
+  const batchDup = await digestServer.runWeeklyDigestBatch(sql, {
+    today,
+    weekKey: "2026-W42",
+    adapter: mockResend,
+    calendarLoader: async () => sampleCal,
+  });
+  assert.equal(batchDup.duplicateSkipped, 1);
+  assert.equal(batchDup.sent, 0);
+
+  // Unsubscribe takes effect immediately & clears encrypted destination email
   const unsub = await digestServer.unsubscribeDigestByToken(sub.unsubscribeToken, sql);
   assert.equal(unsub.ok, true);
+  const wipedRows = await sql`select destination_email_enc from digest_subscriptions where id = ${sub.subscriptionId}`;
+  assert.equal(wipedRows[0].destination_email_enc, null);
   const nextWeekRecap = weeklyRecapMod.buildWeeklyRecap({ calendar: sampleCal, today, weekKey: "2026-W43" });
   const afterUnsub = await digestServer.deliverDigestIdempotent(sql, {
     subscriptionId: sub.subscriptionId,
     recap: nextWeekRecap,
-    adapter: fakeAdapter,
+    adapter: mockResend,
   });
   assert.equal(afterUnsub.status, "not_eligible");
   assert.equal(sendCalls, 1);
+
+  const pilotStatus = await digestServer.getDigestPilotStatus(sql);
+  assert.equal(pilotStatus.subscriptionsUnsubscribed, 1);
+  assert.equal(pilotStatus.deliveriesSent, 1);
 
   /* ---------------------------------------------------------------- */
   /* #24: Privacy-aware funnel baseline & retention pruning           */

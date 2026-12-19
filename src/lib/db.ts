@@ -1,5 +1,17 @@
 import { pendingMigrations } from "../../scripts/migration-plan.mjs";
 
+const boardCacheGenerations = new WeakMap<object, number>();
+
+/** Monotonic per-connection cache epoch incremented on profile/suppression writes. */
+export function getBoardCacheGeneration(sql: object): number {
+  return boardCacheGenerations.get(sql) ?? 0;
+}
+
+/** Invalidate cached board aggregate summaries for `sql` after any profile mutation. */
+export function invalidateBoardCache(sql: object): void {
+  boardCacheGenerations.set(sql, (boardCacheGenerations.get(sql) ?? 0) + 1);
+}
+
 /** Which database backend is active. */
 export type DbSource = "neon" | "pglite";
 

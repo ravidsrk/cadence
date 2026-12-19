@@ -9,7 +9,7 @@
  * invalidates public embed/calendar caches immediately.
  */
 import crypto from "node:crypto";
-import { getSql, type Sql } from "@/lib/db";
+import { getSql, invalidateBoardCache, type Sql } from "@/lib/db";
 import { fetchGithubUserIdentity, invalidateProfileCaches } from "./fetch.server";
 import { ensureIndexerSchema } from "./indexer.server";
 import { enqueueBoundedUserJob } from "./jobs.server";
@@ -423,6 +423,7 @@ export async function setProfileSuppression(
   });
 
   invalidateProfileCaches(target);
+  invalidateBoardCache(sql);
   return { ok: true, suppressed: input.suppressed, username: target };
 }
 
