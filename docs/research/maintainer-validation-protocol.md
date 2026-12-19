@@ -1,6 +1,6 @@
 # Maintainer Validation & Bounded X Study Protocol
 
-Tracking issue: [#25](https://github.com/ravidsrk/cadence/issues/25). Status: **Protocol preregistered; awaiting authorized X access and opted-in participant sessions (no unsolicited outreach performed).**
+Tracking issue: [#25](https://github.com/ravidsrk/cadence/issues/25). Status: **Bounded X study completed ([2026-12-bounded-x-study.md](./2026-12-bounded-x-study.md)); opted-in maintainer interview protocol preregistered (no unsolicited outreach performed).**
 
 ## Purpose
 
