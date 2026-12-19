@@ -42,11 +42,14 @@ jobs:
           test "${code}" -lt 500
 
       - name: Optional capped drain check (when CRON_SECRET is configured)
-        if: ${{ secrets.CRON_SECRET != '' }}
         env:
           TARGET_URL: ${{ inputs.target_url }}
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
+          if [ -z "${CRON_SECRET}" ]; then
+            echo "CRON_SECRET secret is not set; skipping authenticated drain check."
+            exit 0
+          fi
           curl -fsSL -X POST \
             -H "Authorization: Bearer ${CRON_SECRET}" \
             "${TARGET_URL}/api/cron/index-board?mode=drain&processLimit=8&budgetMs=45000"
