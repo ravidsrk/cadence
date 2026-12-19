@@ -13,13 +13,19 @@ A rank is among indexed accounts for a stated window, cohort, observation time, 
 ## Implemented baseline
 
 - Interactive profile skyline, heatmap, day inspection, public commit/merged-PR details, comparisons, and annual recap.
-- Four-pillar Cadence score and league/archetype presentation.
-- SVG, PNG, CSV, badge, and iframe sharing foundations.
-- ClickHouse/public-event, follower-search, trending, and organic candidate discovery.
-- Candidate queue, batched GraphQL verification, heavy-account fallback, heuristic automation assessment, materialized SQL metrics, and pagination.
-- Cron route, manual indexer CLI, migrations, canonical reserved-username routing, and reliability/export fixes.
+- Versioned four-pillar Cadence score (`v1`: 35/25/25/15; tiers 82/68/52/36), league/archetype presentation, worked sensitivity methodology, and optional Weekly Sustainable Rhythm view.
+- Durable SVG/PNG (landscape + square), CSV, badge, and iframe embeds with strong `ETag`/304 validators, dated snapshot delivery, last-good Postgres fallback badging, and least-privilege GitHub Actions static export (`docs/templates/cadence-readme-action.yml`).
+- Multi-lane ClickHouse discovery (PRs, reviews, issues, single-repo specialists, general), persisted follower-sweep checkpoints with recursive partition splitting below 1,000 followers, trending, and organic discovery.
+- Explicit queue refresh lifecycle (`done -> stale -> pending` with per-cycle retry budgets), transactional `FOR UPDATE SKIP LOCKED` worker leases with owner-checked settlement, run-wide deadline propagation, adaptive rate-limit/spend budgets, and bounded public jobs with coalescing/cooldowns.
+- Authoritative multi-window SQL ranking (`7d`, `30d`, `90d`, `12m`, single-day `profile_daily_activity`, server-filtered multi-label language cohorts `cohorts-v2`), stable keyset cursor pagination, compact 28-day sparkline rows, and removal of the global 10,000-profile admission cap.
+- Idempotent daily profile & leaderboard snapshots for reproducible rank history, calibrated eligibility assessment (`eligibility-v2`) with audit logs, immutable-GitHub-ID ownership verification, correction requests, persistent suppression, and opt-in verified weekly digests with deterministic preview and one-click unsubscribe.
+- Contribution portfolio (distinguishing opened vs merged PRs, reviews, issues, releases), deterministic source-linked weekly recaps (`/$username/week`), private local-browser watchlists with suggested nearby peers, public coverage & held-out recall benchmark (`/coverage`, `/api/coverage`), versioned Leaderboard API (`/api/v1/leaderboard` JSON/CSV & `/api/v1/profiles/$username`), pilot community boards (`/communities`), privacy-aware first-party funnel telemetry (`/api/telemetry`, `/api/metrics/health`), and isolated non-production M4 research prototypes (`src/lib/github/research/`).
+- Dedicated Vercel cron function (`api/cron/[...].func`, `maxDuration: 300`), durable production Postgres guard, production operations runbook (`docs/operations.md`), Vercel output verifier (`scripts/verify-vercel-output.mjs`), and deterministic offline CI (`.github/workflows/ci.yml`).
 
-Baseline commit: [`edee5d9`](https://github.com/ravidsrk/cadence/commit/edee5d9). Typecheck/tests/build pass; lint has five warnings and no errors. These checks establish a working code baseline, not completion of the production gates below.
+Remaining release gates requiring external infrastructure or human participation (not simulated locally):
+- 48-hour live staging/production cron soak and Postgres backup/restore drill against hosted Neon + Vercel (#5, #7).
+- Live two-week production baseline collection (#24) and opted-in maintainer interviews + authorized X study (#25, preregistered in `docs/research/maintainer-validation-protocol.md`).
+- Volunteer partner enrollment and go/no-go evaluations for conditional M4 pilots (#26–#29).
 
 ## Delivery and prioritization
 

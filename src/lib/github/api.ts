@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
+import { getRequestHeaders } from "@tanstack/react-start/server";
 import { z } from "zod";
 import { isValidIsoDate, USERNAME_PATTERN } from "./username";
 import type {
@@ -78,11 +79,34 @@ export const getBoard = createServerFn({ method: "GET" })
     z
       .object({
         sort: z
-          .enum(["score", "peak", "day", "streak", "consistency", "volume", "active", "momentum"])
+          .enum([
+            "score",
+            "peak",
+            "day",
+            "streak",
+            "consistency",
+            "volume",
+            "active",
+            "momentum",
+          ])
           .optional(),
         window: z.enum(["7d", "30d", "90d", "12m"]).optional(),
+        date: isoDateSchema.optional(),
+        cohort: z.string().trim().max(40).optional(),
+        archetype: z
+          .enum([
+            "relentless",
+            "surging",
+            "marathoner",
+            "high-output",
+            "peak-striker",
+            "steady",
+          ])
+          .optional(),
+        q: z.string().trim().max(80).optional(),
         limit: z.number().int().min(1).max(200).optional(),
-        offset: z.number().int().min(0).max(10_000).optional(),
+        offset: z.number().int().min(0).max(1_000_000).optional(),
+        cursor: z.string().trim().max(512).optional(),
       })
       .optional()
       .parse(data),
@@ -100,16 +124,19 @@ export const getIndexerStatusFn = createServerFn({ method: "GET" }).handler(
 );
 
 /**
- * Bounded manual refresh from the board UI: drains a small slice of the
- * candidate queue (no full discovery sweep — that stays on the cron route,
- * so an anonymous click can never burn the whole GitHub rate budget).
+ * Bounded queue-status check from the board UI (#9).
+ * Public page clicks NEVER run unrestricted global `processQueue()` sweeps;
+ * scheduled cron workers drain the queue within observed GitHub budgets.
  */
 export const refreshBoardIndex = createServerFn({ method: "POST" }).handler(
   async () => {
-    const { processQueue, getIndexerStatus } = await import("./indexer.server");
-    const processed = await processQueue({ limit: 32, budgetMs: 25_000 });
+    const { getIndexerStatus } = await import("./indexer.server");
     const status = await getIndexerStatus();
-    return { processed, status };
+    return {
+      processed: { indexed: 0 },
+      status,
+      note: "Discovery and refresh jobs run on the scheduled background worker to protect GitHub rate budgets.",
+    };
   },
 );
 
@@ -119,7 +146,13 @@ export const addBoard = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => {
     const { addBoardProfile } = await import("./board.server");
-    return addBoardProfile(data.username);
+    let headers: Headers | Record<string, string | undefined> | undefined;
+    try {
+      headers = getRequestHeaders() as unknown as Record<string, string | undefined>;
+    } catch {
+      headers = undefined;
+    }
+    return addBoardProfile(data.username, headers);
   });
 
 export const discoverTrending = createServerFn({ method: "POST" })
@@ -187,4 +220,44 @@ export const getActivitySplit = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<ActivitySplit | GithubFnError> => {
     const { fetchActivitySplit } = await import("./fetch.server");
     return fetchActivitySplit(data);
+  });
+
+export const getProfileHistoryFn = createServerFn({ method: "POST" })
+  .validator((data: unknown) =>
+    z.object({ username: usernameSchema }).parse(data),
+  )
+  .handler(async ({ data }) => {
+    const { getSql } = await import("@/lib/db");
+    const { loadProfileHistory } = await import("./snapshots.server");
+    const sql = await getSql();
+    return loadProfileHistory(sql, data.username, 60);
+  });
+
+export const getSuggestedPeersFn = createServerFn({ method: "POST" })
+  .validator((data: unknown) =>
+    z
+      .object({
+        username: usernameSchema,
+        limit: z.number().int().min(1).max(12).optional(),
+      })
+      .parse(data),
+  )
+  .handler(async ({ data }) => {
+    const { suggestNearbyPeers } = await import("./board.server");
+    return suggestNearbyPeers(data.username, data.limit ?? 6);
+  });
+
+export const getContributionPortfolioFn = createServerFn({ method: "POST" })
+  .validator((data: unknown) =>
+    z
+      .object({
+        username: usernameSchema,
+        today: isoDateSchema,
+        windowDays: z.number().int().min(7).max(90).optional(),
+      })
+      .parse(data),
+  )
+  .handler(async ({ data }) => {
+    const { fetchContributionPortfolio } = await import("./portfolio.server");
+    return fetchContributionPortfolio(data);
   });

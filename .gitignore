@@ -3,7 +3,8 @@ node_modules
 .tanstack
 .nitro
 .output
-.grok
+.grok/*
+!.grok/app-env.json
 dist
 .env
 .env.*

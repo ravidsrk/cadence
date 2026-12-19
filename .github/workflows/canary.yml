@@ -1,0 +1,52 @@
+name: Live Provider Canary (Opt-In, Capped)
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_url:
+        description: "Staging/production Cadence base URL"
+        required: true
+        default: "https://git-cadence.grok.me"
+
+jobs:
+  canary:
+    name: Capped Staging/Production Canary
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Verify unauthenticated cron rejects with 401
+        env:
+          TARGET_URL: ${{ inputs.target_url }}
+        run: |
+          code=$(curl -s -o /dev/null -w "%{http_code}" "${TARGET_URL}/api/cron/index-board?status=1")
+          echo "Unauthenticated cron HTTP status: ${code}"
+          test "${code}" -eq 401
+
+      - name: Verify public APIs, coverage, and canonical reserved routes
+        env:
+          TARGET_URL: ${{ inputs.target_url }}
+        run: |
+          curl -fsSL "${TARGET_URL}/api/v1/leaderboard?limit=5" | head -c 300
+          echo ""
+          curl -fsSL "${TARGET_URL}/api/coverage" | head -c 300
+          echo ""
+          code=$(curl -s -o /dev/null -w "%{http_code}" "${TARGET_URL}/u/board")
+          echo "/u/board HTTP status: ${code}"
+          test "${code}" -lt 500
+
+      - name: Optional capped drain check (when CRON_SECRET is configured)
+        if: ${{ secrets.CRON_SECRET != '' }}
+        env:
+          TARGET_URL: ${{ inputs.target_url }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          curl -fsSL -X POST \
+            -H "Authorization: Bearer ${CRON_SECRET}" \
+            "${TARGET_URL}/api/cron/index-board?mode=drain&processLimit=8&budgetMs=45000"

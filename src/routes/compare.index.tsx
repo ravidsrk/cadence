@@ -2,6 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { Swords } from "lucide-react";
 import { CompareForm } from "@/components/dashboard/compare-view";
 import { AppHeader } from "@/components/dashboard/site-nav";
+import { WatchlistPanel } from "@/components/dashboard/watchlist-panel";
 import { validateCompareHomeSearch } from "@/lib/github/search";
 
 const FEATURED_MATCHUPS: {
@@ -89,6 +90,8 @@ function CompareHome() {
       </header>
 
       <CompareForm leftDefault={search.a ?? ""} />
+
+      <WatchlistPanel anchorUsername={search.a} />
 
       {/* Featured Rivalries Arena */}
       <section className="space-y-3">

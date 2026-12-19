@@ -1,0 +1,44 @@
+# Least-privilege GitHub Actions workflow to render static Cadence README
+# graphics into your profile repository (<username>/<username>).
+#
+# Why static assets? Your GitHub profile README keeps rendering cleanly even
+# during upstream GitHub API rate limits or Cadence outages (#22).
+#
+# Permissions: ONLY `contents: write` on this profile repo. No personal access
+# token or private repo scope is required.
+name: Update Cadence README graphics
+
+on:
+  schedule:
+    - cron: "15 4 * * *" # Daily at 04:15 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  export-cadence-svgs:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout profile repository
+        uses: actions/checkout@v4
+
+      - name: Fetch deterministic Cadence SVG artifacts
+        env:
+          CADENCE_USER: ${{ github.repository_owner }}
+          CADENCE_ORIGIN: https://git-cadence.grok.me
+        run: |
+          mkdir -p .cadence
+          curl -fsSL "${CADENCE_ORIGIN}/api/badge/${CADENCE_USER}.svg" -o .cadence/badge.svg.tmp && mv .cadence/badge.svg.tmp .cadence/badge.svg
+          curl -fsSL "${CADENCE_ORIGIN}/api/heatmap/${CADENCE_USER}.svg?view=3d" -o .cadence/skyline-3d.svg.tmp && mv .cadence/skyline-3d.svg.tmp .cadence/skyline-3d.svg
+          curl -fsSL "${CADENCE_ORIGIN}/api/card/${CADENCE_USER}.svg?view=3d" -o .cadence/card-3d.svg.tmp && mv .cadence/card-3d.svg.tmp .cadence/card-3d.svg
+
+      - name: Commit updated assets only when changed
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add .cadence/*.svg
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: refresh static Cadence README graphics"
+            git push
+          fi

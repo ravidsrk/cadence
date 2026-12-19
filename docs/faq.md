@@ -1,47 +1,39 @@
 # FAQ
 
-### Why don’t the two day counts match?
+### Why don't the day's contribution count and commit count match?
 
-Contributions include pull requests, reviews, issues, and private work GitHub counts. Public commits are only authored commits on public default branches that search returned for that UTC day.
+GitHub contributions include commits, pull requests opened, code reviews, issues, and private activity if the user enabled *"Include private contributions on my profile"*. Public commit logs only list authored commits returned by public commit search for that UTC day.
 
-### The square is green but the log is empty.
+### What is the difference between PRs opened and PRs merged?
 
-That usually means the contributions were private, or they were not commits (reviews, issues, pull requests). Cadence still shows the contribution count.
+GitHub's GraphQL `totalPullRequestContributions` counts **PRs opened**, whereas Cadence's daily inspector and Contribution Portfolio separately query **PRs merged** (`is:pr is:merged`). Cadence keeps these counts distinct and avoids double-counting them.
 
-### Can I connect my GitHub account?
+### Is the leaderboard a ranking of all of GitHub?
 
-No. Cadence is public-only on purpose. Connecting an account would imply private data, and this product does not show that.
+No. Ranks describe only the **eligible indexed population** observed by Cadence at the reported timestamp, cohort, and metric version (`v1`). There is no global 10,000-profile cap, and discovery spans multi-lane public events, low-follower search partitions, trending, and manual submissions—but public archives still omit private work. Inspect live population size, freshness percentiles, and held-out known-positive recall at `/coverage`.
 
-### Who can see a permalink I send?
+### How does the 4-Pillar Cadence Score (v1) work?
 
-Anyone with the URL. It is the same public graph GitHub already shows. Do not share a link if you do not want that day’s public commits forwarded.
+Cadence Score `v1` (`0–100`) combines four weighted pillars for the selected window (`7D`, `30D`, `90D`, `12M`):
+- **Consistency (35 pts):** active days / window days
+- **Streak Durability (25 pts):** 55% current streak + 45% longest streak in window
+- **Log Output (25 pts):** logarithmically damped daily contribution rate
+- **Anti-Spike Rhythm (15 pts):** penalizes single-day bulk dumps
 
-### Is this an official GitHub product?
+League tiers: **Apex** (`82–100`), **Diamond** (`68–81`), **Gold** (`52–67`), **Silver** (`36–51`), **Bronze** (`0–35`). It measures observed shipping rhythm only—never code quality, total productivity, or AI impact.
 
-No. Cadence is an independent dashboard that reads public GitHub pages and APIs. Counts can lag or differ when GitHub changes those surfaces.
+### Do weekends break my rhythm?
 
-### Why does Cadence say it is rate-limited?
+Daily streaks follow consecutive calendar days, which can reward weekend activity. Use the **Weekly Sustainable Rhythm** view on any profile to track consecutive ISO weeks meeting your chosen active-day target (`1`, `3`, or `5` days/week) so rest days never count as a loss.
 
-GitHub caps unauthenticated API traffic. Wait a minute and try again. The heatmap can still load when commit search is limited.
+### How can I appeal an automation flag or remove my profile from the leaderboard?
 
-### Can I put Cadence on my GitHub README?
+Visit `/settings`, verify ownership of your GitHub account (checked against your immutable GitHub account ID via public bio or Gist challenge—no private OAuth scopes needed), and either submit an appeal/correction or toggle **Suppress indexing**. Suppression survives future rediscovery and clears public embed caches.
 
-Yes. Export copies a badge:
+### How do I keep my GitHub README card working during an outage?
 
-```md
-[![Cadence](https://git-cadence.grok.me/api/badge/USERNAME.svg)](https://git-cadence.grok.me/u/USERNAME)
-```
+Live embed endpoints (`/api/badge/{user}.svg`, `/api/heatmap/{user}.svg`, `/api/card/{user}.svg`) include ETag/304 caching and last-good Postgres fallback badging (`stale`). For zero runtime dependency, copy `docs/templates/cadence-readme-action.yml` (least-privilege `contents: write` only) into your profile repository to check in static SVG artifacts daily.
 
-Heatmap SVG and a JSON calendar live under `/api/heatmap/USERNAME.svg` and `/api/calendar/USERNAME`. Embed with `/embed/USERNAME`.
+### Is there a public leaderboard API or CSV export?
 
-### What is a year recap?
-
-`/u/USERNAME/2025` is that calendar year: map, weekday rhythm, pauses, public repo languages, and public search totals for commits vs pull requests. Languages are the primary language on recently pushed public repos, not commit volume.
-
-### How does Compare work?
-
-`/compare/USER_A/USER_B` loads two public calendars. Add `?y=2025` for a calendar year. The strip on top names who leads on volume, streak, and consistency. From a profile, Compare prefills that username.
-
-### Is the shipping board a ranking of all of GitHub?
-
-No. It is an opt-in list, capped at 24 public profiles. The default ranking is **peak day** — the highest GitHub contribution count on any one day in the last 12 months. Add `?d=YYYY-MM-DD` to rank that calendar day only. Anyone can add a public handle; there are no Cadence accounts.
+Yes. `GET /api/v1/leaderboard` supports `window`, `sort`, `cohort`, `date`, `cursor`, `limit`, and `format=csv`, returning the exact same server-ranked snapshot as `/board` with `data_as_of`, `metric_version`, and `ETag` headers. Individual indexed summaries live at `/api/v1/profiles/{username}`.

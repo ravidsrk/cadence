@@ -20,146 +20,110 @@ export const DOC_SECTIONS: DocSection[] = [
     blocks: [
       {
         type: "p",
-        text: "Cadence is a visual-first GitHub shipping intelligence dashboard. Look up any builder, inspect their 3D isometric contribution skyline, evaluate their 4-Pillar Cadence Score (0–100), and compare head-to-head rivalries. It is 100% read-only with zero sign-in required.",
+        text: "Cadence is a public GitHub shipping intelligence dashboard. Inspect any builder's 3D contribution skyline or 2D heatmap, explore their transparent 4-Pillar Cadence Score (v1, 0–100) and Weekly Sustainable Rhythm, view source-linked weekly recaps and collaboration portfolios, and browse the server-ranked leaderboard.",
       },
       {
         type: "ul",
         items: [
-          `Every public GitHub builder has a shareable 3D dashboard at ${SITE_ORIGIN}/{username}.`,
-          "Press ⌘K (or Ctrl+K) from anywhere to open Quick Jump — type @username to inspect a builder or userA vs userB for an instant head-to-head comparison.",
-          "Switch seamlessly between the 3D Isometric Skyline, 2D Heatmap, or Split view.",
-          "Compare two builders side-by-side at /compare/{a}/{b} or open a full-year shipping recap at /{username}/{year}.",
-          "Compete on the multi-dimensional Leaderboard (/board) across Rolling Time Horizons (7D, 30D, 90D, 12M), Competitive League Tiers, and Ecosystem Language Cohort Leagues.",
+          `Every public GitHub builder has a shareable profile at ${SITE_ORIGIN}/{username} (reserved words route canonically to /u/{username}).`,
+          "Press ⌘K (or Ctrl+K) from anywhere to jump to @username or type userA vs userB for an instant head-to-head comparison.",
+          "Inspect source-linked weekly recaps at /{username}/week and annual recaps at /{username}/{year}.",
+          "Explore the authoritative server-ranked Leaderboard (/board) across 7D, 30D, 90D, and 12M horizons, single-day rankings, and evidence-based language cohorts.",
+          "Audit index population, freshness percentiles, and held-out recall measurements at /coverage, or manage profile ownership, suppression, and opt-in weekly digests at /settings.",
         ],
       },
     ],
   },
   {
     id: "score",
-    title: "4-Pillar Cadence Score & Tiers",
+    title: "4-Pillar Cadence Score (v1) & Tiers",
     blocks: [
       {
         type: "p",
-        text: "Instead of ranking builders by raw single-day commit spikes, Cadence computes a balanced 0–100 Composite Cadence Score across four weighted pillars:",
+        text: "Cadence Score v1 (cadence-score-v1) is a transparent product heuristic summarizing observed GitHub contribution rhythm from 0–100 across four weighted pillars. It describes observed shipping rhythm only — never code quality, developer value, employer performance, or AI productivity.",
       },
       {
         type: "dl",
         items: [
           {
             term: "Consistency (35 pts)",
-            def: "Active shipping days divided by total days in the selected window. Rewards builders who show up reliably all year.",
+            def: "round((activeDays / windowDays) * 35) — share of calendar days in the selected window with at least one observed contribution.",
           },
           {
-            term: "Streak Mastery (25 pts)",
-            def: "Blends longest consecutive contribution run (up to 15 pts, saturating at 60d) and live active streak (up to 10 pts, saturating at 30d).",
+            term: "Streak Durability (25 pts)",
+            def: "Blends live active streak (55%, saturating at min(windowDays, 45) days) with longest sustained run inside the window (45%, saturating at min(windowDays, 90) days).",
           },
           {
-            term: "Momentum (20 pts)",
-            def: "Compares recent 30-day shipping velocity against the builder's 365-day baseline, plus active days in the last 7 days.",
+            term: "Log Output (25 pts)",
+            def: "Logarithmically damped daily contribution rate: round(min(1, log10(1 + (total / windowDays) * 12) / log10(121)) * 25), giving diminishing returns past ~10/day.",
           },
           {
-            term: "Volume (20 pts)",
-            def: "Log-damped total contributions (up to 12 pts) and log-damped peak day (up to 8 pts) so automated commit floods cannot game the board.",
+            term: "Anti-Spike Rhythm (15 pts)",
+            def: "Penalizes single-day bulk dumps when the peak day exceeds 65% (7D), 45% (30D), or 25% (90D/12M) of total window volume.",
           },
         ],
       },
       {
         type: "h3",
-        text: "Competitive League Tiers & Builder Archetypes",
+        text: "Competitive League Tiers & Weekly Sustainable Rhythm",
       },
       {
         type: "ul",
         items: [
-          "Apex Tier (85–100): Elite daily rhythm, sustained streak mastery, and top-decile output.",
-          "Diamond Tier (70–84): High-consistency shipper with strong active momentum.",
-          "Gold Tier (55–69): Reliable multi-week builder with solid shipping cadence.",
-          "Silver Tier (40–54): Regular contributor building long-term momentum.",
-          "Bronze Tier (0–39): Emerging cadence or focused burst shipper.",
-          "Builder Archetypes: Every profile is classified into Relentless, Surging, Marathon, Heavy, Striker, or Steady based on shipping rhythm.",
+          "Apex (82–100): Sustained daily consistency, streak durability, and balanced output.",
+          "Diamond (68–81): High-frequency shipping with strong active-day rhythm.",
+          "Gold (52–67): Reliable multi-week builder cadence.",
+          "Silver (36–51): Regular contributions with periodic rest windows.",
+          "Bronze (0–35): Emerging cadence or focused burst activity.",
+          "Weekly Sustainable Rhythm: Optional profile view measuring ISO weeks (Mon–Sun UTC) meeting a chosen target (1, 3, or 5 active days/week) so weekend rest days never break your streak.",
         ],
       },
     ],
   },
   {
     id: "skyline",
-    title: "3D Skyline & Year Map",
+    title: "3D Skyline, Accessibility & Year Map",
     blocks: [
       {
         type: "p",
-        text: "The 3D Skyline renders every week and day of your contribution calendar as an interactive isometric city. Extruded towers scale with daily output and glow on peak shipping days.",
+        text: "Switch between the 2D Grid and the lazy-loaded 3D Isometric Skyline. Both views support full keyboard navigation, screen-reader summaries, non-color intensity labels (L0–L5), and prefers-reduced-motion.",
       },
       {
         type: "ul",
         items: [
-          "Drag to orbit, use the tilt/rotate/zoom sliders, or tap a preset camera angle (Iso, Top, Front).",
-          "Press Play to watch a chronological week-by-week time-lapse of the year unfolding.",
-          "Square darkness and tower height are calibrated relative to that builder's own quartiles in the selected range.",
-          "Click any 3D tower or 2D square to inspect that day's commit split (public vs private) and merged pull requests.",
+          "Use ← → ↑ ↓, Home, and End to step across days in both the 2D Grid and the 3D Skyline.",
+          "Open the Table toggle inside the 3D Skyline controls for a semantic HTML table of recent active days.",
+          "Click any day to inspect that UTC day's public commits and merged pull requests. Note: GitHub's GraphQL totalPullRequestContributions counts PRs opened, which is kept distinct from PRs merged.",
         ],
       },
     ],
   },
   {
     id: "board",
-    title: "Leaderboard, Cohorts & treg Discovery",
+    title: "Server-Ranked Leaderboard, Cohorts & History",
     blocks: [
       {
         type: "p",
-        text: "The Competitive Leaderboard (/board) ranks public builders by Composite Cadence Score, Consistency %, Active Streak, Volume, or Single-Day Peak.",
+        text: "The Leaderboard (/board) ranks eligible indexed accounts authoritatively in SQL across every page, window, sort, selected day, and language cohort. There is no global 10,000-profile ceiling.",
       },
       {
         type: "dl",
         items: [
           {
-            term: "Rolling Time Horizons",
-            def: "Switch between 7D Sprint, 30D Monthly, 90D Quarter, and 12M Annual windows. Every pillar, streak, and 12-week trajectory ribbon recomputes dynamically.",
+            term: "Authoritative Horizons & Single-Day Mode",
+            def: "Switch between 7D, 30D, 90D, and 12M materialized windows, or pick any single calendar day (?d=YYYY-MM-DD) ranked across the full daily activity table.",
           },
           {
-            term: "Language Cohort Leagues",
-            def: "Filter the arena by ecosystem: Global Open, TypeScript, Python, Rust, or Go.",
+            term: "Evidence-Based Language Cohorts (cohorts-v2)",
+            def: "Multi-label membership derived from primary languages on non-fork public repositories (never per-language commit volume). Accounts without observed languages are explicitly grouped under Unclassified.",
           },
           {
-            term: "Trending Builders & Repos",
-            def: "Powered by treg live GitHub Trending discovery, inspect breakout developers and hottest repositories (Today / This Week / This Month) and draft them onto the board in one tap.",
+            term: "Daily Snapshots & Rank Movement",
+            def: "Idempotent daily snapshots record reproducible historical ranks and distinguish real rank changes from newly indexed entries without fabricating missing days.",
           },
           {
-            term: "Shipped Portfolio & Stack",
-            def: "Every profile and leaderboard drawer surfaces the builder's top public repositories, star velocity, fork counts, and primary language stack.",
-          },
-        ],
-      },
-    ],
-  },
-  {
-    id: "metrics",
-    title: "Visual Metrics",
-    blocks: [
-      {
-        type: "dl",
-        items: [
-          {
-            term: "Today",
-            def: "Contribution count on today’s GitHub calendar day.",
-          },
-          {
-            term: "Streak & Barcode",
-            def: "Consecutive days with at least one contribution, ending today (or yesterday if today is still empty), paired with a 365-day visual streak barcode.",
-          },
-          {
-            term: "Consistency Ring",
-            def: "Radial progress ring showing active shipping days over total days in range, plus intensity tier distribution (L1–L4).",
-          },
-          {
-            term: "Monthly Momentum",
-            def: "12-month bar chart highlighting seasonal shipping peaks and quiet periods.",
-          },
-          {
-            term: "Weekday Rhythm",
-            def: "Contribution totals grouped by day of the week (Sun–Sat), calling out your peak shipping weekday.",
-          },
-          {
-            term: "Language Donut",
-            def: "Primary language distribution across the builder's top public repositories.",
+            term: "Coverage & Recall Transparency",
+            def: "Visit /coverage to inspect live indexed population size, freshness percentiles, discovery channels, and held-out known-positive recall.",
           },
         ],
       },
@@ -167,57 +131,46 @@ export const DOC_SECTIONS: DocSection[] = [
   },
   {
     id: "export",
-    title: "Embeds, Badges, SVG & API",
+    title: "Durable Embeds, Static Actions Export & Versioned API",
     blocks: [
       {
         type: "p",
-        text: "Every profile includes one-click exports for GitHub READMEs, personal sites, and social sharing:",
+        text: "Every embed endpoint supports strong ETag/304 caching, stale-while-revalidate, dated snapshots (?snapshot=YYYY-MM-DD), last-good fallback badging during upstream GitHub outages, and persistent profile suppression.",
       },
       {
         type: "ul",
         items: [
-          `3D Skyline SVG: ${SITE_ORIGIN}/api/heatmap/{username}.svg?view=3d — live isometric SVG ready for GitHub READMEs.`,
-          `2D Heatmap SVG: ${SITE_ORIGIN}/api/heatmap/{username}.svg — classic calendar grid SVG (optional ?year=2025).`,
-          `Compact Streak Badge: ${SITE_ORIGIN}/api/badge/{username}.svg — live shield with current streak, today's count, and annual total.`,
-          `Interactive Iframe Embed: ${SITE_ORIGIN}/embed/{username} — interactive 3D/2D widget with League Tier and Cadence Score.`,
-          `JSON Calendar API: ${SITE_ORIGIN}/api/calendar/{username} — structured day-by-day contribution payload.`,
-          "High-res PNG & SVG Share Cards and raw CSV exports are available from the Export menu on any profile.",
+          `3D Skyline SVG: ${SITE_ORIGIN}/api/heatmap/{username}.svg?view=3d`,
+          `2D Heatmap SVG: ${SITE_ORIGIN}/api/heatmap/{username}.svg?view=2d`,
+          `Compact Streak Badge: ${SITE_ORIGIN}/api/badge/{username}.svg`,
+          `Share Card (Landscape / Square): ${SITE_ORIGIN}/api/card/{username}.svg?view=3d&format=landscape (or format=square)`,
+          `Weekly Recap Card: ${SITE_ORIGIN}/api/weekly-card/{username}.svg`,
+          `Versioned Leaderboard API (JSON & CSV): ${SITE_ORIGIN}/api/v1/leaderboard?window=12m&sort=score (add &format=csv for CSV)`,
+          `Indexed Profile Summary API: ${SITE_ORIGIN}/api/v1/profiles/{username}`,
+          "Static GitHub Actions Export: Copy docs/templates/cadence-readme-action.yml into your profile repo (contents: write only) so your README renders even if GitHub or Cadence is temporarily unavailable.",
         ],
       },
       {
         type: "callout",
-        text: "Use the Interactive README & Embed Studio above to preview and copy Markdown or HTML snippets for any GitHub username.",
-      },
-    ],
-  },
-  {
-    id: "keyboard",
-    title: "Keyboard Shortcuts",
-    blocks: [
-      {
-        type: "ul",
-        items: [
-          "⌘K or Ctrl+K opens the global Quick Jump command palette from any page.",
-          "← and → move the selected day along the contribution calendar.",
-          "Home jumps to the first day in range; End jumps to the most recent day.",
-        ],
+        text: "Use the Interactive README & Embed Studio above to preview and copy Markdown, HTML, or static workflow snippets for any GitHub username.",
       },
     ],
   },
   {
     id: "data",
-    title: "Data & Privacy",
+    title: "Data Provenance, Ownership & Privacy",
     blocks: [
       {
         type: "p",
-        text: "Cadence reads public GitHub data only. It never asks for OAuth tokens, never accesses private repositories, and stores custom board additions locally in your browser.",
+        text: "Cadence reads public GitHub data only and never requests private repository permissions. To serve fast leaderboards, historical snapshots, and outage-resilient embeds, Cadence stores public indexed profile snapshots in PostgreSQL.",
       },
       {
         type: "ul",
         items: [
-          "Contribution Calendar: GitHub’s public contribution calendar HTML with automatic JSON mirror fallback.",
-          "Daily Commit & PR Split: GitHub REST search for author-date commits and merged pull requests on the selected UTC day.",
-          "Live Discovery & Portfolio: Powered by treg providers with automatic GitHub REST/Trending fallback and server-side caching.",
+          "Field-Level Provenance: Every observation tracks dataSource (graphql, graphql-90d, html-calendar, jogruber-mirror, snapshot), visibilityScope, completeness, observedAt, and metricVersion. Missing breakdown counts stay null rather than fabricated zeros.",
+          "Private Work Isolation: Private repository names, commit messages, and private PR titles are never exposed in public caches or APIs. Anonymous restricted contribution counts appear on GitHub's calendar only when the user enables 'Include private contributions on my profile'.",
+          "Private Watchlists: Saved watchlists stay strictly in your browser's localStorage and are never sent in URLs, public APIs, or telemetry.",
+          "Owner Verification & Suppression: Developers can verify profile ownership via immutable GitHub ID at /settings to request bounded refreshes, appeal automation classifications, or permanently suppress indexing and public embeds.",
         ],
       },
     ],
