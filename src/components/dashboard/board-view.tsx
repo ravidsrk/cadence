@@ -2,20 +2,25 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { format, parseISO } from "date-fns";
 import {
+  ArrowDown,
+  ArrowUp,
   ArrowUpRight,
   CalendarDays,
   Compass,
+  Download,
   Flame,
   GitFork,
   Info,
   Plus,
   Search,
+  ShieldCheck,
   Sparkles,
   Star,
   Swords,
   TrendingDown,
   TrendingUp,
   Trophy,
+  Users,
   X,
 } from "lucide-react";
 import {
@@ -24,23 +29,22 @@ import {
   discoverTrendingRepos,
   getBoard,
   getBuilderPortfolio,
-  refreshBoardIndex,
 } from "@/lib/github/api";
 import type { IndexerStatus } from "@/lib/github/indexer.server";
 import {
-  BOARD_MAX,
+  BOARD_COHORTS,
   boardSearchFromState,
   classifyTier,
-  computeWindowStats,
+  parseBoardCohort,
   parseBoardSort,
   parseBoardWindow,
-  sortBoard,
   type BoardEntry,
   type BoardSort,
   type BoardWindow,
   type BuilderArchetypeId,
   type ScoreBreakdown,
 } from "@/lib/github/board";
+import type { RankMovement } from "@/lib/github/snapshots";
 import type {
   BuilderPortfolioResult,
   TrendingDeveloperItem,
@@ -63,50 +67,6 @@ import { cn } from "@/lib/utils";
 function formatCount(n: number) {
   return n.toLocaleString("en-IN");
 }
-
-const LANGUAGE_COHORTS: {
-  id: string;
-  label: string;
-  shortLabel: string;
-  seeds: string[];
-}[] = [
-  { id: "", label: "Global Open", shortLabel: "Global", seeds: [] },
-  {
-    id: "typescript",
-    label: "TypeScript",
-    shortLabel: "TypeScript",
-    seeds: [
-      "sindresorhus",
-      "antfu",
-      "shadcn",
-      "rich-harris",
-      "yyx990803",
-      "gaearon",
-      "tannerlinsley",
-      "evanw",
-      "rauchg",
-      "ravidsrk",
-    ],
-  },
-  {
-    id: "python",
-    label: "Python",
-    shortLabel: "Python",
-    seeds: ["tiangolo", "karpathy"],
-  },
-  {
-    id: "rust",
-    label: "Rust",
-    shortLabel: "Rust",
-    seeds: ["burntsushi", "dtolnay", "evanw", "mitchellh"],
-  },
-  {
-    id: "go",
-    label: "Go",
-    shortLabel: "Go",
-    seeds: ["mitchellh", "evanw", "torvalds"],
-  },
-];
 
 const WINDOWS: { id: BoardWindow; label: string; sub: string }[] = [
   { id: "7d", label: "7D", sub: "Last 7 days" },
@@ -157,46 +117,64 @@ const ARCHETYPE_META: Record<
 
 export function BoardView({
   entries: initialEntries,
-  max = BOARD_MAX,
+  asOf,
+  metricVersion = "v1",
+  cohortVersion = "cohorts-v2",
+  populationTotal = 0,
   total = 0,
   hasMore: initialHasMore = false,
+  nextCursor: initialNextCursor = null,
+  cohortCounts = {},
   indexer = null,
   sort: sortFromUrl,
   window: windowFromUrl,
+  cohort: cohortFromUrl,
+  archetype: archetypeFromUrl,
+  searchQuery: searchFromUrl,
   date,
   today,
 }: {
   entries: BoardEntry[];
-  max?: number;
+  asOf?: string;
+  metricVersion?: string;
+  cohortVersion?: string;
+  populationTotal?: number;
   total?: number;
   hasMore?: boolean;
+  nextCursor?: string | null;
+  cohortCounts?: Record<string, number>;
   indexer?: IndexerStatus | null;
   sort?: BoardSort;
   window?: BoardWindow;
+  cohort?: string;
+  archetype?: BuilderArchetypeId;
+  searchQuery?: string;
   date?: string;
   today: string;
 }) {
   const [entries, setEntries] = useState(initialEntries);
   const [hasMore, setHasMore] = useState(initialHasMore);
+  const [nextCursor, setNextCursor] = useState<string | null>(initialNextCursor);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [refreshingIndex, setRefreshingIndex] = useState(false);
+
   useEffect(() => {
     setEntries(initialEntries);
     setHasMore(initialHasMore);
-  }, [initialEntries, initialHasMore]);
+    setNextCursor(initialNextCursor);
+  }, [initialEntries, initialHasMore, initialNextCursor]);
+
   const navigate = useNavigate();
   const router = useRouter();
   const sort = date ? "day" : parseBoardSort(sortFromUrl);
   const activeWindow = parseBoardWindow(windowFromUrl);
+  const activeCohort = parseBoardCohort(cohortFromUrl);
+  const activeArchetype = archetypeFromUrl ?? "all";
 
   const [draft, setDraft] = useState("");
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [datePopoverOpen, setDatePopoverOpen] = useState(false);
-  const [archetypeFilter, setArchetypeFilter] = useState<
-    BuilderArchetypeId | "all"
-  >("all");
-  const [searchQuery, setSearchQuery] = useState("");
+  const [searchDraft, setSearchDraft] = useState(searchFromUrl ?? "");
   const [showFormula, setShowFormula] = useState(false);
   const [showTrending, setShowTrending] = useState(false);
   const [trendingMode, setTrendingMode] = useState<
@@ -211,11 +189,6 @@ export function BoardView({
   const [trendingRepos, setTrendingRepos] = useState<TrendingRepositoryItem[]>(
     [],
   );
-  const [activeCohort, setActiveCohort] = useState("");
-  const [cohortMembers, setCohortMembers] = useState<Record<string, string[]>>(
-    {},
-  );
-  const [cohortSyncing, setCohortSyncing] = useState(false);
   const [expandedUser, setExpandedUser] = useState<string | null>(null);
   const [portfolios, setPortfolios] = useState<
     Record<string, BuilderPortfolioResult>
@@ -223,6 +196,16 @@ export function BoardView({
   const [portfolioLoading, setPortfolioLoading] = useState<string | null>(null);
   const [comparePair, setComparePair] = useState<string[]>([]);
   const selected = date ? parseISO(date) : undefined;
+
+  useEffect(() => {
+    setSearchDraft(searchFromUrl ?? "");
+  }, [searchFromUrl]);
+
+  // Preserve exact authoritative server order (#4) — never re-sort loaded rows in the browser
+  const validEntries = useMemo(
+    () => entries.filter((r) => !r.error),
+    [entries],
+  );
 
   async function loadTrending(
     lang: string,
@@ -243,11 +226,10 @@ export function BoardView({
         });
         setTrendingRepos(res.repositories);
         setTrendingSource(res.source);
-        if (syncToBoard && res.addedCount > 0) {
+        if (syncToBoard && res.enqueued > 0) {
           setMessage(
-            `Synced ${res.addedCount} builders from trending repos to board.`,
+            `Queued ${res.enqueued} trending repo maintainers for background indexing.`,
           );
-          await router.invalidate();
         }
       } else {
         const res = await discoverTrending({
@@ -259,60 +241,16 @@ export function BoardView({
         });
         setTrendingItems(res.developers);
         setTrendingSource(res.source);
-        if (lang) {
-          setCohortMembers((prev) => ({
-            ...prev,
-            [lang]: Array.from(
-              new Set([
-                ...(prev[lang] ?? []),
-                ...res.developers.map((d) => d.username.toLowerCase()),
-              ]),
-            ),
-          }));
-        }
-        if (syncToBoard && res.addedCount > 0) {
-          setMessage(`Synced ${res.addedCount} trending builders to board.`);
-          await router.invalidate();
+        if (syncToBoard && res.enqueued > 0) {
+          setMessage(
+            `Queued ${res.enqueued} trending builders for background indexing.`,
+          );
         }
       }
     } catch {
       // ignore
     } finally {
       setTrendingLoading(false);
-    }
-  }
-
-  async function selectLanguageCohort(cohortId: string) {
-    setActiveCohort(cohortId);
-    if (!cohortId) return;
-    setCohortSyncing(true);
-    try {
-      const res = await discoverTrending({
-        data: {
-          language: cohortId,
-          since: "daily",
-          syncToBoard: true,
-        },
-      });
-      setCohortMembers((prev) => ({
-        ...prev,
-        [cohortId]: Array.from(
-          new Set([
-            ...(prev[cohortId] ?? []),
-            ...res.developers.map((d) => d.username.toLowerCase()),
-          ]),
-        ),
-      }));
-      if (res.addedCount > 0) {
-        setMessage(
-          `Seeded ${res.addedCount} trending ${cohortId} builders into the league.`,
-        );
-        await router.invalidate();
-      }
-    } catch {
-      // ignore
-    } finally {
-      setCohortSyncing(false);
     }
   }
 
@@ -338,9 +276,14 @@ export function BoardView({
     try {
       const page = await getBoard({
         data: {
-          sort: date ? "score" : sort,
+          sort: date ? "day" : sort,
           window: activeWindow,
-          offset: entries.length,
+          date,
+          cohort: activeCohort || undefined,
+          archetype: activeArchetype === "all" ? undefined : activeArchetype,
+          q: searchFromUrl || undefined,
+          cursor: nextCursor ?? undefined,
+          offset: nextCursor ? undefined : entries.length,
         },
       });
       setEntries((prev) => {
@@ -351,6 +294,7 @@ export function BoardView({
         ];
       });
       setHasMore(page.hasMore);
+      setNextCursor(page.nextCursor);
     } catch {
       setMessage("Could not load more builders. Try again.");
     } finally {
@@ -358,118 +302,23 @@ export function BoardView({
     }
   }
 
-  async function refreshIndex() {
-    if (refreshingIndex) return;
-    setRefreshingIndex(true);
-    try {
-      const res = await refreshBoardIndex();
-      setMessage(
-        res.processed.indexed > 0
-          ? `Indexed ${res.processed.indexed} more builders from the discovery queue.`
-          : "Discovery queue is drained — the scheduled indexer adds new builders every 3 hours.",
-      );
-      if (res.processed.indexed > 0) await router.invalidate();
-    } catch {
-      setMessage("Indexer refresh failed. Try again in a minute.");
-    } finally {
-      setRefreshingIndex(false);
-    }
-  }
-
   function toggleCompareUser(login: string) {
     setComparePair((prev) => {
-      if (prev.includes(login)) {
-        return prev.filter((u) => u !== login);
-      }
-      if (prev.length >= 2) {
-        return [prev[1]!, login];
-      }
+      if (prev.includes(login)) return prev.filter((u) => u !== login);
+      if (prev.length >= 2) return [prev[1]!, login];
       return [...prev, login];
     });
   }
 
-  // Recompute entry stats dynamically for the selected time window (7d, 30d, 90d, 12m)
-  const windowedEntries = useMemo(() => {
-    return entries.map((entry) => {
-      if (entry.error) return entry;
-      const ws = computeWindowStats(entry, activeWindow, today);
-      return {
-        ...entry,
-        total: ws.total,
-        activeDays: ws.activeDays,
-        consistency: ws.consistency,
-        streak: ws.streak,
-        longest: ws.longest,
-        bestDay: ws.bestDay,
-        score: ws.score,
-        momentumDelta: ws.momentumDelta,
-        archetype: ws.archetype,
-      };
-    });
-  }, [entries, activeWindow, today]);
-
-  const ranked = useMemo(
-    () => sortBoard(windowedEntries, sort, date),
-    [windowedEntries, sort, date],
-  );
-
-  const validEntries = useMemo(
-    () => ranked.filter((r) => !r.error),
-    [ranked],
-  );
-
-  // Archetype counts across valid entries
-  const archetypeCounts = useMemo(() => {
-    const counts: Record<string, number> = { all: validEntries.length };
-    for (const r of validEntries) {
-      counts[r.archetype.id] = (counts[r.archetype.id] ?? 0) + 1;
-    }
-    return counts;
-  }, [validEntries]);
-
-  // Filtered rows for the table (supports Language Cohort Leagues, Archetypes, and Search)
-  const filteredRows = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    const cohortDef = LANGUAGE_COHORTS.find((c) => c.id === activeCohort);
-    const allowedCohortSet =
-      activeCohort && cohortDef
-        ? new Set([
-            ...cohortDef.seeds.map((s) => s.toLowerCase()),
-            ...(cohortMembers[activeCohort] ?? []),
-          ])
-        : null;
-
-    return ranked.filter((r) => {
-      const login = (r.profile?.login ?? r.username).toLowerCase();
-      if (allowedCohortSet && !allowedCohortSet.has(login)) {
-        return false;
-      }
-      if (archetypeFilter !== "all" && !r.error) {
-        if (r.archetype.id !== archetypeFilter) return false;
-      }
-      if (q) {
-        const name = (r.profile?.name ?? "").toLowerCase();
-        return login.includes(q) || name.includes(q);
-      }
-      return true;
-    });
-  }, [ranked, activeCohort, cohortMembers, archetypeFilter, searchQuery]);
-
-  // Board-wide pulse metrics for the active window
   const boardPulse = useMemo(() => {
     if (validEntries.length === 0) {
       return {
         totalCommits: 0,
-        avgScore: 0,
         activeStreaks: 0,
         topSurger: null as BoardEntry | null,
       };
     }
     const totalCommits = validEntries.reduce((s, r) => s + r.total, 0);
-    const avgScore = Math.round(
-      validEntries.reduce((s, r) => s + r.score.total, 0) /
-        validEntries.length,
-    );
     const activeStreaks = validEntries.filter((r) => r.streak > 0).length;
     let topSurger: BoardEntry | null = null;
     for (const r of validEntries) {
@@ -481,11 +330,11 @@ export function BoardView({
         topSurger = r;
       }
     }
-    return { totalCommits, avgScore, activeStreaks, topSurger };
+    return { totalCommits, activeStreaks, topSurger };
   }, [validEntries]);
 
   function metricScore(row: BoardEntry): number {
-    if (date) return row.byDate[date] ?? 0;
+    if (date) return row.selectedDayCount ?? row.byDate[date] ?? 0;
     if (sort === "score") return row.score.total;
     if (sort === "momentum") return Math.max(0, (row.momentumDelta ?? 0) + 100);
     if (sort === "peak") return row.bestDay?.count ?? 0;
@@ -502,7 +351,7 @@ export function BoardView({
   } {
     if (date) {
       return {
-        value: formatCount(row.byDate[date] ?? 0),
+        value: formatCount(row.selectedDayCount ?? row.byDate[date] ?? 0),
         sub: format(parseISO(date), "d MMM"),
       };
     }
@@ -555,16 +404,26 @@ export function BoardView({
     sort?: BoardSort;
     date?: string | null;
     window?: BoardWindow;
+    cohort?: string;
+    archetype?: BuilderArchetypeId | "all";
+    q?: string;
   }) {
     const nextSort = next.sort ?? (date ? "score" : sort);
     const nextDate = next.date === null ? undefined : (next.date ?? date);
     const nextWindow = next.window ?? activeWindow;
+    const nextCohort = next.cohort !== undefined ? next.cohort : activeCohort;
+    const nextArchetype =
+      next.archetype !== undefined ? next.archetype : activeArchetype;
+    const nextQ = next.q !== undefined ? next.q : searchFromUrl;
     void navigate({
       to: "/board",
       search: boardSearchFromState({
         sort: nextDate ? "day" : nextSort,
         date: nextDate,
         window: nextWindow,
+        cohort: nextCohort,
+        archetype: nextArchetype,
+        q: nextQ,
       }),
     });
   }
@@ -580,7 +439,17 @@ export function BoardView({
         return;
       }
       setDraft("");
-      setMessage(result.already ? "Already on the board." : "Added to board.");
+      if (result.jobStatus.status === "already_fresh") {
+        setMessage("Profile is already fresh on the board.");
+      } else if (result.jobStatus.status === "queued" && result.jobStatus.coalesced) {
+        setMessage("Already queued for background indexing.");
+      } else {
+        setMessage(
+          result.already
+            ? "Queued bounded refresh for builder."
+            : "Added to board and queued for full GraphQL enrichment.",
+        );
+      }
       await router.invalidate();
     } catch {
       setMessage("Could not add that profile.");
@@ -588,6 +457,14 @@ export function BoardView({
       setPending(false);
     }
   }
+
+  function onSearchSubmit(event: FormEvent) {
+    event.preventDefault();
+    go({ q: searchDraft.trim() });
+  }
+
+  const activeCohortDef = BOARD_COHORTS.find((c) => c.id === activeCohort);
+  const csvExportHref = `/api/v1/leaderboard?format=csv&window=${activeWindow}&sort=${sort}${activeCohort ? `&cohort=${encodeURIComponent(activeCohort)}` : ""}${date ? `&date=${date}` : ""}`;
 
   return (
     <div className="mx-auto flex min-h-screen max-w-6xl flex-col gap-4 overflow-x-hidden px-3.5 py-4 sm:gap-6 sm:px-6 sm:py-8">
@@ -602,25 +479,16 @@ export function BoardView({
                 <h1 className="font-display text-xl font-bold tracking-tight sm:text-3xl">
                   Shipping leaderboard
                 </h1>
-                <span className="rounded-full bg-heat-2/35 px-2.5 py-0.5 font-mono text-xs font-medium text-accent tabular-nums">
-                  {formatCount(total || validEntries.length)} builders indexed
+                <span className="rounded-md bg-heat-2/35 px-2.5 py-0.5 font-mono text-xs font-medium text-accent tabular-nums">
+                  {formatCount(populationTotal || total || validEntries.length)} indexed
                 </span>
                 <button
                   type="button"
-                  onClick={() => void refreshIndex()}
-                  disabled={refreshingIndex}
-                  className="inline-flex items-center gap-1 rounded-full bg-secondary px-2.5 py-0.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground disabled:opacity-60"
-                >
-                  <Sparkles className="size-3 text-accent" />
-                  <span>{refreshingIndex ? "Indexing…" : "Index more"}</span>
-                </button>
-                <button
-                  type="button"
                   onClick={() => setShowFormula((v) => !v)}
-                  className="inline-flex items-center gap-1 rounded-full bg-secondary px-2.5 py-0.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+                  className="inline-flex items-center gap-1 rounded-md bg-secondary px-2.5 py-0.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
                 >
                   <Info className="size-3 text-accent" />
-                  <span>How Score works</span>
+                  <span>Score {metricVersion}</span>
                 </button>
                 <button
                   type="button"
@@ -631,15 +499,40 @@ export function BoardView({
                       void loadTrending(trendingLang, false);
                     }
                   }}
-                  className="inline-flex items-center gap-1 rounded-full bg-accent/15 px-2.5 py-0.5 text-xs font-semibold text-accent transition-colors hover:bg-accent/25"
+                  className="inline-flex items-center gap-1 rounded-md bg-accent/15 px-2.5 py-0.5 text-xs font-semibold text-accent transition-colors hover:bg-accent/25"
                 >
                   <Compass className="size-3" />
                   <span>Discover Trending</span>
                 </button>
+                <Link
+                  to="/coverage"
+                  className="inline-flex items-center gap-1 rounded-md bg-secondary px-2.5 py-0.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+                >
+                  <ShieldCheck className="size-3 text-accent" />
+                  <span>Coverage</span>
+                </Link>
+                <Link
+                  to="/communities"
+                  className="inline-flex items-center gap-1 rounded-md bg-secondary px-2.5 py-0.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+                >
+                  <Users className="size-3 text-accent" />
+                  <span>Communities</span>
+                </Link>
+                <a
+                  href={csvExportHref}
+                  className="inline-flex items-center gap-1 rounded-md bg-secondary px-2.5 py-0.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+                >
+                  <Download className="size-3 text-accent" />
+                  <span>CSV</span>
+                </a>
               </div>
               <p className="text-xs text-muted-foreground sm:text-sm">
-                Ranked by sustained shipping rhythm, streak durability, output
-                velocity, and anti-spike balance.
+                Server-ranked across the indexed population by observed GitHub
+                contribution rhythm. Ranks apply to indexed accounts as of{" "}
+                <span className="font-mono text-foreground">
+                  {asOf ? asOf.slice(0, 16).replace("T", " ") + " UTC" : today}
+                </span>
+                .
               </p>
             </div>
 
@@ -676,43 +569,44 @@ export function BoardView({
             </div>
           </div>
 
-          {/* Board Pulse Strip — flat inline divider rhythm instead of nested cards */}
+          {/* Board Pulse Strip */}
           <div className="grid grid-cols-2 gap-3 border-t border-border/60 pt-3.5 sm:grid-cols-4 sm:divide-x sm:divide-border/60 sm:gap-0">
             <div className="sm:pr-4">
               <p className="text-xs font-medium text-muted-foreground">
-                Window horizon
+                Active population
               </p>
-              <p className="mt-0.5 text-sm font-semibold text-foreground sm:text-base">
-                {date
-                  ? format(parseISO(date), "d MMM yyyy")
-                  : WINDOWS.find((w) => w.id === activeWindow)?.sub}
-              </p>
-            </div>
-            <div className="sm:px-4">
-              <p className="text-xs font-medium text-muted-foreground">
-                Board output ({activeWindow.toUpperCase()})
-              </p>
-              <p className="mt-0.5 font-mono text-sm font-semibold text-accent tabular-nums sm:text-base">
-                {formatCount(boardPulse.totalCommits)}{" "}
+              <p className="mt-0.5 font-mono text-sm font-semibold text-foreground tabular-nums sm:text-base">
+                {formatCount(total)}{" "}
                 <span className="font-sans text-xs font-normal text-muted-foreground">
-                  commits
+                  matching ({activeCohort || "all"})
                 </span>
               </p>
             </div>
             <div className="sm:px-4">
               <p className="text-xs font-medium text-muted-foreground">
-                Live streaks
+                Loaded page output ({date ? "Day" : activeWindow.toUpperCase()})
+              </p>
+              <p className="mt-0.5 font-mono text-sm font-semibold text-accent tabular-nums sm:text-base">
+                {formatCount(boardPulse.totalCommits)}{" "}
+                <span className="font-sans text-xs font-normal text-muted-foreground">
+                  contributions
+                </span>
+              </p>
+            </div>
+            <div className="sm:px-4">
+              <p className="text-xs font-medium text-muted-foreground">
+                Live streaks (page)
               </p>
               <p className="mt-0.5 font-mono text-sm font-semibold text-foreground tabular-nums sm:text-base">
                 {boardPulse.activeStreaks}/{validEntries.length}{" "}
                 <span className="font-sans text-xs font-normal text-muted-foreground">
-                  shipping now
+                  active now
                 </span>
               </p>
             </div>
             <div className="sm:pl-4">
               <p className="text-xs font-medium text-muted-foreground">
-                Top velocity surge
+                Top surge (page)
               </p>
               {boardPulse.topSurger ? (
                 <Link
@@ -746,7 +640,7 @@ export function BoardView({
             <div className="rounded-xl border border-border/80 bg-secondary/35 p-3.5 text-xs">
               <div className="flex items-center justify-between gap-2 pb-2.5">
                 <p className="font-display text-sm font-semibold text-foreground">
-                  Composite Cadence Score (0–100 pts)
+                  Composite Cadence Score {metricVersion} (0–100 pts)
                 </p>
                 <button
                   type="button"
@@ -767,8 +661,8 @@ export function BoardView({
                     </span>
                   </div>
                   <p className="mt-1 text-xs text-muted-foreground">
-                    Share of active days inside the selected {activeWindow}{" "}
-                    horizon.
+                    Active days divided by total days in the selected{" "}
+                    {activeWindow} window.
                   </p>
                 </div>
                 <div className="rounded-lg bg-card p-3 shadow-[var(--shadow-border)]">
@@ -781,8 +675,8 @@ export function BoardView({
                     </span>
                   </div>
                   <p className="mt-1 text-xs text-muted-foreground">
-                    Blends active daily streak (55%) with longest sustained run
-                    (45%).
+                    Blends active streak (55%) with longest sustained run (45%)
+                    in window.
                   </p>
                 </div>
                 <div className="rounded-lg bg-card p-3 shadow-[var(--shadow-border)]">
@@ -795,8 +689,7 @@ export function BoardView({
                     </span>
                   </div>
                   <p className="mt-1 text-xs text-muted-foreground">
-                    Log-scaled daily commit rate so scripts can&apos;t drown out
-                    real code.
+                    Log-scaled daily contribution rate with diminishing returns.
                   </p>
                 </div>
                 <div className="rounded-lg bg-card p-3 shadow-[var(--shadow-border)]">
@@ -809,15 +702,15 @@ export function BoardView({
                     </span>
                   </div>
                   <p className="mt-1 text-xs text-muted-foreground">
-                    Penalizes single-day bulk dumps in favor of balanced daily
-                    shipping.
+                    Penalizes single-day bulk dumps. Observed rhythm only—not a
+                    productivity or quality judgment.
                   </p>
                 </div>
               </div>
             </div>
           ) : null}
 
-          {/* Expandable Live Trending Builders & Repositories Discovery Drawer (treg + GitHub Trending) */}
+          {/* Expandable Live Trending Discovery Drawer */}
           {showTrending ? (
             <div className="rounded-xl border border-accent/35 bg-secondary/40 p-3.5 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5">
@@ -867,7 +760,7 @@ export function BoardView({
                     </button>
                   </div>
                   {trendingSource ? (
-                    <span className="rounded-full bg-accent/15 px-2 py-0.5 font-mono text-[10px] text-accent">
+                    <span className="rounded-md bg-accent/15 px-2 py-0.5 font-mono text-[10px] text-accent">
                       via {trendingSource}
                     </span>
                   ) : null}
@@ -906,11 +799,7 @@ export function BoardView({
                     }
                     className="rounded-lg bg-accent/20 px-2.5 py-0.5 text-xs font-semibold text-accent transition-colors hover:bg-accent/30 disabled:opacity-50"
                   >
-                    {trendingLoading
-                      ? "Syncing…"
-                      : trendingMode === "repositories"
-                        ? "+ Sync Repo Owners"
-                        : "+ Sync Top 4 to Board"}
+                    {trendingLoading ? "Queueing…" : "+ Queue for Indexing"}
                   </button>
                   <button
                     type="button"
@@ -925,186 +814,138 @@ export function BoardView({
               {trendingMode === "developers" ? (
                 trendingLoading && trendingItems.length === 0 ? (
                   <p className="py-4 text-center text-xs text-muted-foreground">
-                    Discovering active trending builders…
+                    Discovering trending builders…
                   </p>
                 ) : (
                   <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                    {trendingItems.slice(0, 9).map((dev) => {
-                      const alreadyOnBoard = entries.some(
-                        (e) =>
-                          e.username.toLowerCase() ===
-                          dev.username.toLowerCase(),
-                      );
-                      return (
-                        <div
-                          key={dev.username}
-                          className="flex items-center justify-between gap-2.5 rounded-lg bg-card p-2.5 shadow-[var(--shadow-border)]"
-                        >
-                          <div className="flex min-w-0 items-center gap-2">
-                            <img
-                              src={
-                                dev.avatarUrl ??
-                                `https://github.com/${dev.username}.png?size=64`
-                              }
-                              alt=""
-                              className="size-7 shrink-0 rounded-full outline outline-1 -outline-offset-1 outline-foreground/10"
-                            />
-                            <div className="min-w-0">
-                              <p className="truncate font-mono text-xs font-semibold text-foreground">
-                                @{dev.username}
-                              </p>
-                              {dev.repoName ? (
-                                <p className="truncate font-mono text-[10px] text-muted-foreground">
-                                  {dev.repoName}
-                                </p>
-                              ) : (
-                                <p className="truncate text-[10px] text-muted-foreground">
-                                  {dev.name}
-                                </p>
-                              )}
-                            </div>
+                    {trendingItems.slice(0, 9).map((dev) => (
+                      <div
+                        key={dev.username}
+                        className="flex items-center justify-between gap-2.5 rounded-lg bg-card p-2.5 shadow-[var(--shadow-border)]"
+                      >
+                        <div className="flex min-w-0 items-center gap-2">
+                          <img
+                            src={
+                              dev.avatarUrl ??
+                              `https://github.com/${dev.username}.png?size=64`
+                            }
+                            alt=""
+                            className="size-7 shrink-0 rounded-full outline outline-1 -outline-offset-1 outline-foreground/10"
+                          />
+                          <div className="min-w-0">
+                            <p className="truncate font-mono text-xs font-semibold text-foreground">
+                              @{dev.username}
+                            </p>
+                            <p className="truncate font-mono text-[10px] text-muted-foreground">
+                              {dev.repoName || dev.name}
+                            </p>
                           </div>
-                          {alreadyOnBoard ? (
-                            <Link
-                              to={profileRoute(dev.username)}
-                              params={{ username: dev.username }}
-                              className="shrink-0 rounded-md bg-secondary px-2 py-1 text-[11px] font-medium text-muted-foreground hover:text-foreground"
-                            >
-                              On Board →
-                            </Link>
-                          ) : (
-                            <button
-                              type="button"
-                              disabled={pending}
-                              onClick={async () => {
-                                setPending(true);
-                                try {
-                                  await addBoard({
-                                    data: { username: dev.username },
-                                  });
-                                  await router.invalidate();
-                                  setMessage(
-                                    `Added @${dev.username} to board.`,
-                                  );
-                                } catch (err) {
-                                  setMessage(
-                                    err instanceof Error
-                                      ? err.message
-                                      : "Could not add builder",
-                                  );
-                                } finally {
-                                  setPending(false);
-                                }
-                              }}
-                              className="shrink-0 rounded-md bg-accent/15 px-2 py-1 text-[11px] font-semibold text-accent hover:bg-accent/25"
-                            >
-                              + Add
-                            </button>
-                          )}
                         </div>
-                      );
-                    })}
+                        <button
+                          type="button"
+                          disabled={pending}
+                          onClick={async () => {
+                            setPending(true);
+                            try {
+                              const res = await addBoard({
+                                data: { username: dev.username },
+                              });
+                              setMessage(
+                                res.ok
+                                  ? `Added/queued @${dev.username}.`
+                                  : res.error,
+                              );
+                              await router.invalidate();
+                            } finally {
+                              setPending(false);
+                            }
+                          }}
+                          className="shrink-0 rounded-md bg-accent/15 px-2 py-1 text-[11px] font-semibold text-accent hover:bg-accent/25"
+                        >
+                          + Add
+                        </button>
+                      </div>
+                    ))}
                   </div>
                 )
               ) : trendingLoading && trendingRepos.length === 0 ? (
                 <p className="py-4 text-center text-xs text-muted-foreground">
-                  Discovering fastest-rising GitHub repositories…
+                  Discovering trending repositories…
                 </p>
               ) : (
                 <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                  {trendingRepos.slice(0, 9).map((repo) => {
-                    const ownerOnBoard = entries.some(
-                      (e) =>
-                        e.username.toLowerCase() === repo.owner.toLowerCase(),
-                    );
-                    return (
-                      <div
-                        key={repo.fullName}
-                        className="flex flex-col justify-between gap-2 rounded-lg bg-card p-2.5 shadow-[var(--shadow-border)]"
-                      >
-                        <div className="space-y-1">
-                          <div className="flex items-start justify-between gap-2">
-                            <a
-                              href={repo.url}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="truncate font-mono text-xs font-semibold text-foreground hover:text-accent hover:underline"
-                            >
-                              {repo.fullName}
-                            </a>
-                            {repo.starsToday > 0 ? (
-                              <span className="shrink-0 rounded-full bg-heat-4/20 px-1.5 py-0.2 font-mono text-[10px] font-semibold text-accent tabular-nums">
-                                +{formatCount(repo.starsToday)} ★ today
-                              </span>
-                            ) : null}
-                          </div>
-                          {repo.description ? (
-                            <p className="line-clamp-2 text-[11px] text-muted-foreground">
-                              {repo.description}
-                            </p>
+                  {trendingRepos.slice(0, 9).map((repo) => (
+                    <div
+                      key={repo.fullName}
+                      className="flex flex-col justify-between gap-2 rounded-lg bg-card p-2.5 shadow-[var(--shadow-border)]"
+                    >
+                      <div className="space-y-1">
+                        <div className="flex items-start justify-between gap-2">
+                          <a
+                            href={repo.url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="truncate font-mono text-xs font-semibold text-foreground hover:text-accent hover:underline"
+                          >
+                            {repo.fullName}
+                          </a>
+                          {repo.starsToday > 0 ? (
+                            <span className="shrink-0 rounded-md bg-heat-4/20 px-1.5 py-0.2 font-mono text-[10px] font-semibold text-accent tabular-nums">
+                              +{formatCount(repo.starsToday)}
+                            </span>
                           ) : null}
                         </div>
-
-                        <div className="flex items-center justify-between gap-2 border-t border-border/50 pt-1.5">
-                          <div className="flex items-center gap-2 text-[10px] text-muted-foreground">
-                            {repo.language ? (
-                              <span className="rounded bg-secondary px-1.5 py-0.2 font-medium text-foreground">
-                                {repo.language}
-                              </span>
-                            ) : null}
-                            <span className="inline-flex items-center gap-0.5 font-mono tabular-nums">
-                              <Star className="size-2.5 text-accent" />
-                              {formatCount(repo.stars)}
-                            </span>
-                            {repo.forks > 0 ? (
-                              <span className="inline-flex items-center gap-0.5 font-mono tabular-nums">
-                                <GitFork className="size-2.5" />
-                                {formatCount(repo.forks)}
-                              </span>
-                            ) : null}
-                          </div>
-
-                          {ownerOnBoard ? (
-                            <Link
-                              to={profileRoute(repo.owner)}
-                              params={{ username: repo.owner }}
-                              className="shrink-0 rounded-md bg-secondary px-2 py-0.5 font-mono text-[10px] text-muted-foreground hover:text-foreground"
-                            >
-                              @{repo.owner} →
-                            </Link>
-                          ) : (
-                            <button
-                              type="button"
-                              disabled={pending}
-                              onClick={async () => {
-                                setPending(true);
-                                try {
-                                  await addBoard({
-                                    data: { username: repo.owner },
-                                  });
-                                  await router.invalidate();
-                                  setMessage(
-                                    `Added maintainer @${repo.owner} (${repo.repoName}) to board.`,
-                                  );
-                                } catch (err) {
-                                  setMessage(
-                                    err instanceof Error
-                                      ? err.message
-                                      : "Could not add maintainer",
-                                  );
-                                } finally {
-                                  setPending(false);
-                                }
-                              }}
-                              className="shrink-0 rounded-md bg-accent/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-accent hover:bg-accent/25"
-                            >
-                              + Benchmark @{repo.owner}
-                            </button>
-                          )}
-                        </div>
+                        {repo.description ? (
+                          <p className="line-clamp-2 text-[11px] text-muted-foreground">
+                            {repo.description}
+                          </p>
+                        ) : null}
                       </div>
-                    );
-                  })}
+
+                      <div className="flex items-center justify-between gap-2 border-t border-border/50 pt-1.5">
+                        <div className="flex items-center gap-2 text-[10px] text-muted-foreground">
+                          {repo.language ? (
+                            <span className="rounded bg-secondary px-1.5 py-0.2 font-medium text-foreground">
+                              {repo.language}
+                            </span>
+                          ) : null}
+                          <span className="inline-flex items-center gap-0.5 font-mono tabular-nums">
+                            <Star className="size-2.5 text-accent" />
+                            {formatCount(repo.stars)}
+                          </span>
+                          {repo.forks > 0 ? (
+                            <span className="inline-flex items-center gap-0.5 font-mono tabular-nums">
+                              <GitFork className="size-2.5" />
+                              {formatCount(repo.forks)}
+                            </span>
+                          ) : null}
+                        </div>
+                        <button
+                          type="button"
+                          disabled={pending}
+                          onClick={async () => {
+                            setPending(true);
+                            try {
+                              const res = await addBoard({
+                                data: { username: repo.owner },
+                              });
+                              setMessage(
+                                res.ok
+                                  ? `Added/queued @${repo.owner}.`
+                                  : res.error,
+                              );
+                              await router.invalidate();
+                            } finally {
+                              setPending(false);
+                            }
+                          }}
+                          className="shrink-0 rounded-md bg-accent/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-accent hover:bg-accent/25"
+                        >
+                          + @{repo.owner}
+                        </button>
+                      </div>
+                    </div>
+                  ))}
                 </div>
               )}
             </div>
@@ -1112,47 +953,47 @@ export function BoardView({
         </div>
       </header>
 
-      {/* Controls Card: Language Cohort Leagues + Time Horizon + Metric Sort + Archetypes */}
+      {/* Server-Ranked Controls: Ecosystem Cohorts + Horizon + Sort + Archetypes + Search */}
       <div className="flex flex-col gap-2.5 rounded-2xl bg-card p-3 shadow-[var(--shadow-border)] sm:p-4">
-        {/* Ecosystem Language Cohort League Bar */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/50 pb-2.5">
           <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5 sm:flex-wrap sm:pb-0">
             <span className="mr-1 shrink-0 text-xs font-medium text-muted-foreground">
-              Cohort
+              Ecosystem
             </span>
-            {LANGUAGE_COHORTS.map((cohort) => {
-              const active = activeCohort === cohort.id;
+            {BOARD_COHORTS.map((c) => {
+              const active = activeCohort === c.id;
+              const count = cohortCounts[c.id];
               return (
                 <button
-                  key={cohort.id || "global"}
+                  key={c.id || "all"}
                   type="button"
-                  disabled={cohortSyncing}
-                  onClick={() => void selectLanguageCohort(cohort.id)}
+                  onClick={() => go({ cohort: c.id })}
+                  title={c.policy}
                   className={cn(
-                    "shrink-0 rounded-xl px-2.5 py-1 text-xs font-medium transition-all",
+                    "shrink-0 rounded-lg px-2.5 py-1 text-xs font-medium transition-all",
                     active
                       ? "bg-accent text-accent-foreground font-semibold shadow-sm"
                       : "bg-secondary/70 text-muted-foreground hover:bg-secondary hover:text-foreground",
                   )}
                 >
-                  {cohort.label}
+                  {c.label}
+                  {typeof count === "number" ? (
+                    <span className="ml-1 font-mono text-[11px] opacity-80 tabular-nums">
+                      {formatCount(count)}
+                    </span>
+                  ) : null}
                 </button>
               );
             })}
           </div>
-          {activeCohort ? (
-            <span className="text-xs font-medium text-accent">
-              {cohortSyncing
-                ? `Syncing live ${activeCohort} builders via treg…`
-                : `Showing ${filteredRows.length} builders in ${
-                    LANGUAGE_COHORTS.find((c) => c.id === activeCohort)?.label
-                  }`}
+          {activeCohortDef && activeCohort ? (
+            <span className="text-xs text-muted-foreground">
+              {activeCohortDef.policy} ({cohortVersion})
             </span>
           ) : null}
         </div>
 
         <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
-          {/* Time Window Segmented Switcher */}
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="mr-1 text-xs font-medium text-muted-foreground">
               Horizon
@@ -1222,7 +1063,6 @@ export function BoardView({
             ) : null}
           </div>
 
-          {/* Sort Mode Selector */}
           <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5 sm:flex-wrap sm:pb-0">
             <span className="mr-1 shrink-0 text-xs font-medium text-muted-foreground">
               Rank by
@@ -1251,63 +1091,69 @@ export function BoardView({
           </div>
         </div>
 
-        {/* Controls Row 2: Archetype Filter Pills + Search */}
         <div className="flex flex-col gap-2 border-t border-border/50 pt-2.5 sm:flex-row sm:items-center sm:justify-between">
           <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5 sm:flex-wrap sm:pb-0">
             <button
               type="button"
-              onClick={() => setArchetypeFilter("all")}
+              onClick={() => go({ archetype: "all" })}
               className={cn(
-                "shrink-0 rounded-full px-2.5 py-0.5 text-xs font-medium transition-colors",
-                archetypeFilter === "all"
+                "shrink-0 rounded-md px-2.5 py-0.5 text-xs font-medium transition-colors",
+                activeArchetype === "all"
                   ? "bg-foreground text-background font-semibold"
                   : "bg-secondary text-muted-foreground hover:text-foreground",
               )}
             >
-              All ({archetypeCounts.all ?? 0})
+              All archetypes
             </button>
-            {(
-              Object.keys(ARCHETYPE_META) as Array<BuilderArchetypeId>
-            ).map((id) => {
-              const count = archetypeCounts[id] ?? 0;
-              if (count === 0) return null;
-              const active = archetypeFilter === id;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() =>
-                    setArchetypeFilter(active ? "all" : id)
-                  }
-                  className={cn(
-                    "shrink-0 rounded-full px-2.5 py-0.5 text-xs font-medium transition-all",
-                    active
-                      ? "bg-accent text-accent-foreground font-semibold ring-2 ring-accent/40"
-                      : ARCHETYPE_META[id].tone,
-                  )}
-                >
-                  {ARCHETYPE_META[id].badge}{" "}
-                  <span className="font-mono tabular-nums">· {count}</span>
-                </button>
-              );
-            })}
+            {(Object.keys(ARCHETYPE_META) as Array<BuilderArchetypeId>).map(
+              (id) => {
+                const active = activeArchetype === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => go({ archetype: active ? "all" : id })}
+                    className={cn(
+                      "shrink-0 rounded-md px-2.5 py-0.5 text-xs font-medium transition-all",
+                      active
+                        ? "bg-accent text-accent-foreground font-semibold ring-2 ring-accent/40"
+                        : ARCHETYPE_META[id].tone,
+                    )}
+                  >
+                    {ARCHETYPE_META[id].badge}
+                  </button>
+                );
+              },
+            )}
           </div>
 
-          <div className="relative w-full sm:w-52">
+          <form onSubmit={onSearchSubmit} className="relative flex w-full gap-1.5 sm:w-64">
             <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
             <input
               type="search"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Filter builders…"
+              value={searchDraft}
+              onChange={(e) => setSearchDraft(e.target.value)}
+              placeholder="Search full index…"
               className="h-7 w-full rounded-lg border border-border bg-secondary/40 pr-2.5 pl-8 text-xs text-foreground placeholder:text-muted-foreground focus:border-accent focus:outline-none"
             />
-          </div>
+            {searchFromUrl ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchDraft("");
+                  go({ q: "" });
+                }}
+                className="rounded-lg bg-secondary px-2 text-xs text-muted-foreground hover:text-foreground"
+              >
+                Clear
+              </button>
+            ) : null}
+          </form>
         </div>
       </div>
 
-      {/* Podium Section (Top 3) */}
-      {podium.length > 0 && archetypeFilter === "all" && !searchQuery ? (
+      {/* Podium Section (Top 3 of authoritative server ranking) */}
+      {podium.length > 0 && activeArchetype === "all" && !searchFromUrl ? (
         <section className="space-y-2.5 sm:space-y-3">
           <Podium3DStage
             items={podium.map((row) => {
@@ -1374,24 +1220,26 @@ export function BoardView({
                           </p>
                         </div>
                       </Link>
-                      <span
-                        className={cn(
-                          "inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-0.5 font-mono text-xs font-semibold",
-                          row.rank === 1
-                            ? "bg-heat-4 text-accent-foreground"
-                            : "bg-heat-2/50 text-accent",
-                        )}
-                      >
-                        {row.rank === 1 ? <Trophy className="size-3" /> : null}#
-                        {row.rank}
-                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <RankDeltaBadge movement={row.rankDelta} />
+                        <span
+                          className={cn(
+                            "inline-flex shrink-0 items-center gap-1 rounded-md px-2.5 py-0.5 font-mono text-xs font-semibold",
+                            row.rank === 1
+                              ? "bg-heat-4 text-accent-foreground"
+                              : "bg-heat-2/50 text-accent",
+                          )}
+                        >
+                          {row.rank === 1 ? <Trophy className="size-3" /> : null}#
+                          {row.rank}
+                        </span>
+                      </div>
                     </div>
 
-                    {/* Archetype + Momentum Pills */}
                     <div className="flex flex-wrap items-center justify-between gap-1.5">
                       <span
                         className={cn(
-                          "rounded-full px-2 py-0.5 font-mono text-[10px] font-medium",
+                          "rounded-md px-2 py-0.5 font-mono text-[10px] font-medium",
                           arch.tone,
                         )}
                       >
@@ -1416,13 +1264,13 @@ export function BoardView({
                         </span>
                         <MiniHeatStrip
                           byDate={row.byDate}
+                          recentCounts={row.recentCounts}
                           today={today}
                           days={14}
                         />
                       </div>
                     </div>
 
-                    {/* 4-Pillar Score Bar or Metric Bar */}
                     {!date && sort === "score" ? (
                       <ScoreBreakdownBar score={row.score} />
                     ) : (
@@ -1437,7 +1285,6 @@ export function BoardView({
                       </div>
                     )}
 
-                    {/* Quick Footer Actions */}
                     <div className="flex items-center justify-between border-t border-border/40 pt-2 text-[11px]">
                       <Link
                         to={rowProfileTo}
@@ -1455,11 +1302,11 @@ export function BoardView({
                           className="inline-flex items-center gap-1 font-mono text-accent hover:underline"
                         >
                           <Swords className="size-3" />
-                          <span>vs #{1}</span>
+                          <span>vs #1</span>
                         </Link>
                       ) : (
-                        <span className="font-mono text-muted-foreground">
-                          {formatCount(row.total)} commits ({activeWindow})
+                        <span className="font-mono text-muted-foreground tabular-nums">
+                          {formatCount(row.total)} ({activeWindow})
                         </span>
                       )}
                     </div>
@@ -1471,15 +1318,17 @@ export function BoardView({
         </section>
       ) : null}
 
-      {/* Full Ranked Roster */}
+      {/* Authoritative Server-Ranked Roster */}
       <ol className="divide-y divide-border overflow-hidden rounded-2xl bg-card shadow-[var(--shadow-border)]">
-        {filteredRows.length === 0 ? (
+        {entries.length === 0 ? (
           <li className="px-4 py-8 text-center font-mono text-xs text-muted-foreground">
-            No builders match that filter.
+            No indexed builders match that filter.
           </li>
         ) : null}
-        {filteredRows.map((row) => {
-          const dayCount = date ? (row.byDate[date] ?? 0) : null;
+        {entries.map((row) => {
+          const dayCount = date
+            ? (row.selectedDayCount ?? row.byDate[date] ?? 0)
+            : null;
           const score = metricScore(row);
           const barPct =
             !row.error && score > 0
@@ -1496,18 +1345,21 @@ export function BoardView({
             >
               <div className="px-3.5 py-3 sm:px-5 sm:py-3.5">
                 <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
-                  <span
-                    className={cn(
-                      "inline-flex size-6 shrink-0 items-center justify-center rounded-full font-mono text-xs font-medium tabular-nums sm:size-7",
-                      row.rank === 1 && !row.error
-                        ? "bg-heat-4 text-accent-foreground"
-                        : row.rank <= 3 && !row.error
-                          ? "bg-heat-2/60 text-foreground"
-                          : "bg-secondary text-muted-foreground",
-                    )}
-                  >
-                    {row.rank}
-                  </span>
+                  <div className="flex shrink-0 flex-col items-center gap-0.5">
+                    <span
+                      className={cn(
+                        "inline-flex size-6 items-center justify-center rounded-md font-mono text-xs font-medium tabular-nums sm:size-7",
+                        row.rank === 1 && !row.error
+                          ? "bg-heat-4 text-accent-foreground"
+                          : row.rank <= 3 && !row.error
+                            ? "bg-heat-2/60 text-foreground"
+                            : "bg-secondary text-muted-foreground",
+                      )}
+                    >
+                      {row.rank}
+                    </span>
+                    <RankDeltaBadge movement={row.rankDelta} compact />
+                  </div>
 
                   <Link
                     to={rowProfileTo}
@@ -1534,7 +1386,7 @@ export function BoardView({
                         {!row.error ? (
                           <span
                             className={cn(
-                              "rounded-full border px-2 py-0.5 text-[11px] font-medium",
+                              "rounded-md border px-2 py-0.5 text-[11px] font-medium",
                               classifyTier(row.score.total).tone,
                             )}
                           >
@@ -1544,7 +1396,7 @@ export function BoardView({
                         {!row.error ? (
                           <span
                             className={cn(
-                              "rounded-full px-2 py-0.5 text-[11px] font-medium",
+                              "rounded-md px-2 py-0.5 text-[11px] font-medium",
                               arch.tone,
                             )}
                           >
@@ -1555,17 +1407,24 @@ export function BoardView({
                           <MomentumBadge delta={row.momentumDelta} compact />
                         ) : null}
                       </div>
-                      <span className="block truncate font-mono text-xs text-muted-foreground">
-                        @{rowLogin}
-                      </span>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="truncate font-mono text-xs text-muted-foreground">
+                          @{rowLogin}
+                        </span>
+                        {row.languages && row.languages.length > 0 ? (
+                          <span className="font-mono text-[10px] text-muted-foreground">
+                            {row.languages.slice(0, 3).join(" · ")}
+                          </span>
+                        ) : null}
+                      </div>
                     </div>
                   </Link>
 
-                  {/* Desktop Heat Strip + Head-to-Head Compare + Multi-Horizon Inspect */}
                   {!row.error ? (
                     <div className="hidden items-center gap-2 lg:flex">
                       <MiniHeatStrip
                         byDate={row.byDate}
+                        recentCounts={row.recentCounts}
                         today={today}
                         days={heatStripDays}
                       />
@@ -1587,16 +1446,6 @@ export function BoardView({
                             : "Pick vs"}
                         </span>
                       </button>
-                      {leaderLogin && rowLogin !== leaderLogin ? (
-                        <Link
-                          to="/compare/$a/$b"
-                          params={{ a: leaderLogin, b: rowLogin }}
-                          title={`Compare @${rowLogin} vs #1 @${leaderLogin}`}
-                          className="inline-flex items-center gap-1 rounded-lg border border-border/70 bg-secondary/40 px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:border-accent/50 hover:text-accent"
-                        >
-                          <span>vs #1</span>
-                        </Link>
-                      ) : null}
                       <button
                         type="button"
                         onClick={() => void toggleExpandUser(rowLogin)}
@@ -1665,12 +1514,12 @@ export function BoardView({
                   )}
                 </div>
 
-                {/* Mobile Heat Strip + Compare Row + 4-Pillar Score Bar */}
                 {!row.error ? (
                   <div className="mt-2 flex flex-col gap-1.5 sm:mt-2.5 sm:pl-10">
                     <div className="flex flex-wrap items-center justify-between gap-2 lg:hidden">
                       <MiniHeatStrip
                         byDate={row.byDate}
+                        recentCounts={row.recentCounts}
                         today={today}
                         days={14}
                       />
@@ -1692,15 +1541,6 @@ export function BoardView({
                               : "Pick vs"}
                           </span>
                         </button>
-                        {leaderLogin && rowLogin !== leaderLogin ? (
-                          <Link
-                            to="/compare/$a/$b"
-                            params={{ a: leaderLogin, b: rowLogin }}
-                            className="inline-flex items-center gap-1 rounded-md bg-secondary px-2 py-0.5 text-[11px] font-medium text-accent"
-                          >
-                            <span>vs #{1}</span>
-                          </Link>
-                        ) : null}
                         <button
                           type="button"
                           onClick={() => void toggleExpandUser(rowLogin)}
@@ -1721,13 +1561,13 @@ export function BoardView({
                       </div>
                     )}
 
-                    {/* Inline Multi-Horizon, 4-Pillar & Shipped Portfolio Diagnostic Drawer */}
+                    {/* Expand-on-demand Diagnostic Drawer (keeps base row payload compact #12) */}
                     {expandedUser === rowLogin ? (
                       <div className="mt-2 space-y-3 rounded-xl border border-border/70 bg-secondary/35 p-3 text-xs">
                         <div className="grid gap-2.5 sm:grid-cols-2">
                           <div className="space-y-1.5">
                             <p className="text-xs font-medium text-muted-foreground">
-                              4-Pillar Cadence Breakdown ({activeWindow})
+                              4-Pillar Cadence Breakdown ({activeWindow} · {metricVersion})
                             </p>
                             <div className="grid grid-cols-2 gap-1.5 text-xs">
                               <div className="rounded-lg bg-card px-2.5 py-1.5">
@@ -1767,61 +1607,52 @@ export function BoardView({
 
                           <div className="space-y-1.5">
                             <p className="text-xs font-medium text-muted-foreground">
-                              All-horizon trajectory
+                              Observation provenance
                             </p>
-                            <div className="grid grid-cols-4 gap-1.5 font-mono text-[11px] tabular-nums">
-                              {WINDOWS.map((w) => {
-                                const ws = computeWindowStats(row, w.id, today);
-                                return (
-                                  <button
-                                    key={w.id}
-                                    type="button"
-                                    onClick={() =>
-                                      go({ window: w.id, date: null })
-                                    }
-                                    className={cn(
-                                      "rounded-lg bg-card p-1.5 text-left transition-colors hover:bg-secondary",
-                                      activeWindow === w.id &&
-                                        "ring-1 ring-accent/50",
-                                    )}
-                                  >
-                                    <p className="text-[10px] text-muted-foreground">
-                                      {w.label}
-                                    </p>
-                                    <p className="font-semibold text-accent">
-                                      {ws.score.total}pt
-                                    </p>
-                                    <p className="truncate text-[10px] text-muted-foreground">
-                                      {formatCount(ws.total)}c
-                                    </p>
-                                  </button>
-                                );
-                              })}
+                            <div className="space-y-1 rounded-lg bg-card p-2.5 font-mono text-[11px] text-muted-foreground">
+                              <p>
+                                Source:{" "}
+                                <span className="text-foreground">
+                                  {row.dataSource ?? "unknown"}
+                                </span>{" "}
+                                ({row.completeness ?? "unknown"})
+                              </p>
+                              <p>
+                                Observed:{" "}
+                                <span className="text-foreground">
+                                  {row.observedAt
+                                    ? row.observedAt.slice(0, 16).replace("T", " ") + " UTC"
+                                    : "unknown"}
+                                </span>
+                              </p>
+                              <p>
+                                Eligibility:{" "}
+                                <span className="text-foreground">
+                                  {row.eligibilityState ?? "eligible"}
+                                </span>
+                              </p>
                             </div>
                           </div>
                         </div>
 
-                        {/* Builder Portfolio & Shipped Repositories Enrichment (treg / GitHub) */}
                         <div className="border-t border-border/50 pt-2.5">
                           {portfolioLoading === rowLogin.toLowerCase() ? (
                             <p className="text-xs text-muted-foreground">
-                              Loading @{rowLogin}&apos;s shipped repositories &
-                              stack…
+                              Loading @{rowLogin}&apos;s shipped repositories…
                             </p>
                           ) : portfolios[rowLogin.toLowerCase()] ? (
                             <div className="space-y-2">
                               <div className="flex flex-wrap items-center justify-between gap-2">
                                 <div className="flex flex-wrap items-center gap-1.5">
                                   <span className="text-xs font-medium text-muted-foreground">
-                                    Shipped portfolio
+                                    Public repositories
                                   </span>
-                                  <span className="rounded-full bg-accent/15 px-2 py-0.2 font-mono text-[10px] text-accent tabular-nums">
+                                  <span className="rounded-md bg-accent/15 px-2 py-0.2 font-mono text-[10px] text-accent tabular-nums">
                                     ★{" "}
                                     {formatCount(
                                       portfolios[rowLogin.toLowerCase()]!
                                         .totalStars,
-                                    )}{" "}
-                                    stars
+                                    )}
                                   </span>
                                   {portfolios[
                                     rowLogin.toLowerCase()
@@ -1830,21 +1661,21 @@ export function BoardView({
                                       key={lang.language}
                                       className="rounded-md bg-card px-1.5 py-0.2 text-[11px] font-medium text-foreground shadow-[var(--shadow-border)]"
                                     >
-                                      {lang.language}{" "}
-                                      <span className="font-mono text-muted-foreground tabular-nums">
-                                        ({lang.count})
-                                      </span>
+                                      {lang.language} ({lang.count})
                                     </span>
                                   ))}
                                 </div>
-                                <span className="font-mono text-[10px] text-muted-foreground">
-                                  source:{" "}
-                                  {portfolios[rowLogin.toLowerCase()]!.source}
-                                </span>
+                                <Link
+                                  to={profileRoute(rowLogin)}
+                                  params={{ username: rowLogin }}
+                                  className="font-mono text-[11px] text-accent hover:underline"
+                                >
+                                  Open full profile →
+                                </Link>
                               </div>
 
-                              {portfolios[rowLogin.toLowerCase()]!.repos
-                                .length > 0 ? (
+                              {portfolios[rowLogin.toLowerCase()]!.repos.length >
+                              0 ? (
                                 <div className="grid gap-2 sm:grid-cols-3">
                                   {portfolios[rowLogin.toLowerCase()]!.repos
                                     .slice(0, 3)
@@ -1854,23 +1685,16 @@ export function BoardView({
                                         href={repo.url}
                                         target="_blank"
                                         rel="noreferrer"
-                                        className="flex flex-col justify-between gap-1 rounded-lg bg-card p-2 shadow-[var(--shadow-border)] transition-colors hover:border-accent/50"
+                                        className="flex flex-col justify-between gap-1 rounded-lg bg-card p-2 shadow-[var(--shadow-border)]"
                                       >
-                                        <div>
-                                          <div className="flex items-center justify-between gap-1.5">
-                                            <span className="truncate font-mono text-[11px] font-semibold text-foreground hover:text-accent">
-                                              {repo.name}
-                                            </span>
-                                            <span className="inline-flex shrink-0 items-center gap-0.5 font-mono text-[10px] text-accent tabular-nums">
-                                              <Star className="size-2.5" />
-                                              {formatCount(repo.stars)}
-                                            </span>
-                                          </div>
-                                          {repo.description ? (
-                                            <p className="mt-0.5 line-clamp-1 text-[10px] text-muted-foreground">
-                                              {repo.description}
-                                            </p>
-                                          ) : null}
+                                        <div className="flex items-center justify-between gap-1.5">
+                                          <span className="truncate font-mono text-[11px] font-semibold text-foreground hover:text-accent">
+                                            {repo.name}
+                                          </span>
+                                          <span className="inline-flex shrink-0 items-center gap-0.5 font-mono text-[10px] text-accent tabular-nums">
+                                            <Star className="size-2.5" />
+                                            {formatCount(repo.stars)}
+                                          </span>
                                         </div>
                                         {repo.language ? (
                                           <span className="text-[10px] font-medium text-muted-foreground">
@@ -1904,23 +1728,24 @@ export function BoardView({
           >
             {loadingMore
               ? "Loading…"
-              : `Load more builders (${formatCount(validEntries.length)} of ${formatCount(total)})`}
+              : `Load more builders (${formatCount(entries.length)} of ${formatCount(total)})`}
           </Button>
         </div>
       ) : null}
 
-      <p className="text-center text-[11px] text-muted-foreground">
-        Global index of up to {formatCount(max)} verified builders, discovered
-        from the public GitHub event stream, follower sweeps, and trending —
-        refreshed every 3 hours
-        {indexer?.lastRun
-          ? ` · last run ${indexer.lastRun.status} ${new Date(indexer.lastRun.startedAt).toLocaleString()}`
-          : ""}
+      <p className="text-center text-xs text-muted-foreground">
+        Ranked among {formatCount(populationTotal || total)} eligible indexed
+        builders (metric {metricVersion} · {cohortVersion}; no global 10k cap).
+        Public archives omit private repositories.{" "}
+        <Link to="/coverage" className="text-accent hover:underline">
+          View coverage &amp; recall benchmark
+        </Link>{" "}
+        ·{" "}
+        <Link to="/settings" className="text-accent hover:underline">
+          Verify ownership or suppress listing
+        </Link>
         {indexer?.queue.pending
-          ? ` · ${formatCount(indexer.queue.pending)} candidates queued`
-          : ""}
-        {indexer?.botsFiltered
-          ? ` · ${formatCount(indexer.botsFiltered)} bots filtered`
+          ? ` · ${formatCount(indexer.queue.pending)} queued`
           : ""}
         .
       </p>
@@ -1965,7 +1790,7 @@ export function BoardView({
                   to="/compare/$a/$b"
                   params={{ a: leaderLogin, b: comparePair[0]! }}
                 >
-                  vs #{1} @{leaderLogin}
+                  vs #1 @{leaderLogin}
                 </Link>
               </Button>
             ) : null}
@@ -1983,6 +1808,62 @@ export function BoardView({
       ) : null}
     </div>
   );
+}
+
+function RankDeltaBadge({
+  movement,
+  compact = false,
+}: {
+  movement?: RankMovement | null;
+  compact?: boolean;
+}) {
+  if (!movement) return null;
+  if (movement.status === "new_entry") {
+    return (
+      <span
+        title={`Newly indexed since ${movement.priorDate}`}
+        className={cn(
+          "rounded bg-accent/15 font-mono font-semibold text-accent",
+          compact ? "px-1 text-[9px]" : "px-1.5 py-0.5 text-[10px]",
+        )}
+      >
+        NEW
+      </span>
+    );
+  }
+  if (movement.status === "moved_up" && movement.delta && movement.delta > 0) {
+    return (
+      <span
+        title={`Up ${movement.delta} from #${movement.priorRank} (${movement.priorDate})`}
+        className={cn(
+          "inline-flex items-center font-mono font-medium text-accent tabular-nums",
+          compact ? "text-[9px]" : "text-[10px]",
+        )}
+      >
+        <ArrowUp className="size-2.5" />
+        {movement.delta}
+      </span>
+    );
+  }
+  if (
+    movement.status === "moved_down" &&
+    movement.delta &&
+    movement.delta < 0
+  ) {
+    return (
+      <span
+        title={`Down ${Math.abs(movement.delta)} from #${movement.priorRank} (${movement.priorDate})`}
+        className={cn(
+          "inline-flex items-center font-mono font-medium text-muted-foreground tabular-nums",
+          compact ? "text-[9px]" : "text-[10px]",
+        )}
+      >
+        <ArrowDown className="size-2.5" />
+        {Math.abs(movement.delta)}
+      </span>
+    );
+  }
+  return null;
 }
 
 function ScoreBreakdownBar({
@@ -2042,7 +1923,7 @@ function MomentumBadge({
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-0.5 rounded-full font-mono tabular-nums",
+        "inline-flex items-center gap-0.5 rounded-md font-mono tabular-nums",
         compact ? "px-1.5 py-0.2 text-[10px]" : "px-2 py-0.5 text-[10px]",
         up
           ? "bg-heat-3/20 text-accent"

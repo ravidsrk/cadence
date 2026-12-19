@@ -47,8 +47,26 @@ export async function loadCalendarOnly(input: {
 }
 
 export async function loadBoardPage(input?: {
-  sort?: "score" | "peak" | "day" | "streak" | "consistency" | "volume" | "active" | "momentum";
+  sort?:
+    | "score"
+    | "peak"
+    | "day"
+    | "streak"
+    | "consistency"
+    | "volume"
+    | "active"
+    | "momentum";
   window?: "7d" | "30d" | "90d" | "12m";
+  date?: string;
+  cohort?: string;
+  archetype?:
+    | "relentless"
+    | "surging"
+    | "marathoner"
+    | "high-output"
+    | "peak-striker"
+    | "steady";
+  q?: string;
 }) {
   return getBoard({ data: input });
 }
