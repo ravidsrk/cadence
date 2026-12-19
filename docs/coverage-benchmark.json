@@ -1,0 +1,32 @@
+{
+  "version": "benchmark-2026-10-v1",
+  "curatedDate": "2026-10-20",
+  "targetRecall": 0.95,
+  "disclaimer": "Known-positive recall over a curated, stratified benchmark across high/low followers, languages, and single/multi-repo maintainers. This is NOT an estimate of all-GitHub recall.",
+  "splits": {
+    "tuning": 6,
+    "held_out": 14
+  },
+  "accounts": [
+    { "username": "torvalds", "split": "tuning", "cohorts": ["high-follower", "systems-c", "single-repo-maintainer"] },
+    { "username": "sindresorhus", "split": "tuning", "cohorts": ["high-follower", "typescript"] },
+    { "username": "antfu", "split": "tuning", "cohorts": ["high-follower", "typescript"] },
+    { "username": "burntsushi", "split": "tuning", "cohorts": ["high-follower", "rust", "reviewer-maintainer"] },
+    { "username": "tiangolo", "split": "tuning", "cohorts": ["high-follower", "python"] },
+    { "username": "mitchellh", "split": "tuning", "cohorts": ["high-follower", "go", "systems-c"] },
+    { "username": "dtolnay", "split": "held_out", "cohorts": ["high-follower", "rust", "reviewer-maintainer"] },
+    { "username": "evanw", "split": "held_out", "cohorts": ["high-follower", "go", "typescript", "single-repo-maintainer"] },
+    { "username": "rich-harris", "split": "held_out", "cohorts": ["high-follower", "typescript"] },
+    { "username": "yyx990803", "split": "held_out", "cohorts": ["high-follower", "typescript", "reviewer-maintainer"] },
+    { "username": "gaearon", "split": "held_out", "cohorts": ["high-follower", "typescript"] },
+    { "username": "tannerlinsley", "split": "held_out", "cohorts": ["high-follower", "typescript"] },
+    { "username": "shadcn", "split": "held_out", "cohorts": ["high-follower", "typescript"] },
+    { "username": "rauchg", "split": "held_out", "cohorts": ["high-follower", "typescript"] },
+    { "username": "karpathy", "split": "held_out", "cohorts": ["high-follower", "python", "single-repo-maintainer"] },
+    { "username": "ravidsrk", "split": "held_out", "cohorts": ["low-follower-specialist", "typescript"] },
+    { "username": "charliermarsh", "split": "held_out", "cohorts": ["rust", "python", "reviewer-maintainer"] },
+    { "username": "jonhoo", "split": "held_out", "cohorts": ["rust", "reviewer-maintainer"] },
+    { "username": "hynek", "split": "held_out", "cohorts": ["low-follower-specialist", "python", "reviewer-maintainer"] },
+    { "username": "dominikh", "split": "held_out", "cohorts": ["low-follower-specialist", "go", "single-repo-maintainer"] }
+  ]
+}

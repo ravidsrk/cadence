@@ -947,18 +947,31 @@ export function MiniSparkBars({
  */
 export function MiniHeatStrip({
   byDate,
+  recentCounts,
   today,
   days = 14,
 }: {
-  byDate: Record<string, number>;
+  byDate?: Record<string, number>;
+  recentCounts?: number[];
   today: string;
   days?: number;
 }) {
   const end = parseISO(today);
   const cells: { iso: string; count: number }[] = [];
-  for (let i = days - 1; i >= 0; i -= 1) {
-    const iso = format(subDays(end, i), "yyyy-MM-dd");
-    cells.push({ iso, count: byDate[iso] ?? 0 });
+  if (recentCounts && recentCounts.length > 0) {
+    const slice = recentCounts.slice(-days);
+    const pad = Math.max(0, days - slice.length);
+    for (let i = 0; i < days; i += 1) {
+      const daysAgo = days - 1 - i;
+      const iso = format(subDays(end, daysAgo), "yyyy-MM-dd");
+      const count = i < pad ? 0 : (slice[i - pad] ?? 0);
+      cells.push({ iso, count });
+    }
+  } else {
+    for (let i = days - 1; i >= 0; i -= 1) {
+      const iso = format(subDays(end, i), "yyyy-MM-dd");
+      cells.push({ iso, count: byDate?.[iso] ?? 0 });
+    }
   }
   const peak = Math.max(1, ...cells.map((c) => c.count));
 
