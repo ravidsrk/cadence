@@ -1,48 +1,25 @@
 # Using Cadence
 
-Cadence is a read-only dashboard of public GitHub activity. It is not GitHub, not a score, and not a view into private repositories.
+Cadence is a public GitHub shipping observatory. Inspect any public profile's 3D contribution skyline, 2D heatmap, 4-Pillar Cadence Score (`v1`), Weekly Sustainable Rhythm, source-linked weekly recaps, and public collaboration portfolio.
 
 ## Look up a profile
 
-Type a GitHub username, or paste a profile URL like `github.com/gaearon`. Load takes you to `https://git-cadence.grok.me/u/{username}` with today selected.
+Type a GitHub username or paste a profile URL like `github.com/gaearon`. Standard usernames route to `/{username}`; reserved names (`board`, `docs`, `compare`, `api`, `coverage`, `settings`, `communities`) route canonically to `/u/{username}`.
 
-On the home page, the last username you loaded is remembered in this browser only. Featured handles under the search field are known-good public calendars.
+Press `⌘K` (or `Ctrl+K`) anywhere to jump directly to `@username` or type `userA vs userB` to compare two builders.
 
-A 404 means GitHub has no public user with that login. Rate-limit messages mean GitHub asked Cadence to wait — the heatmap may still work.
+## Inspecting days, portfolios, and weekly recaps
 
-## The selected day
+- **Selected day:** Click any square or 3D tower, use `←` `→` `↑` `↓` / `Home` / `End`, or pass `?d=YYYY-MM-DD`. Toggle **Table** inside the 3D Skyline for a semantic numeric table.
+- **Weekly Sustainable Rhythm:** Choose `1d/wk`, `3d/wk`, or `5d/wk` to inspect weekly consistency without daily-streak pressure on weekends.
+- **Contribution Portfolio:** Click **Load portfolio** to fetch bounded 30-day public PRs merged, PRs opened, reviews submitted, issues, and releases—each linked directly to GitHub.
+- **Weekly Recap:** Open `/{username}/week` (or `?w=YYYY-Www`) for a deterministic, source-linked summary compared against your prior comparable week.
+- **Year Recap:** Open `/{username}/{year}` for a full-year summary.
 
-Click a heatmap square, use **Pick day**, or pass `?d=YYYY-MM-DD` on a profile URL. Future dates are ignored.
+## Leaderboard, watchlists, and controls
 
-| Number | Meaning |
-| --- | --- |
-| **Commits** | Public and private commits authored that UTC day. Private commits are counted, not listed. Search stops at 1,000. |
-| **GitHub contributions** | The number on that square of GitHub’s contribution graph: commits, pull requests, reviews, and issues, including private work GitHub is allowed to count. |
-
-These two numbers often disagree. A green square with an empty log is normal: private repos, issues, reviews, and pull requests still count as contributions.
-
-## Year map
-
-The year map is GitHub’s contribution calendar, clipped to today. **Last 12 months** is the default. Switch to a calendar year with the year chips.
-
-- Square darkness is relative to that user in the selected range, not GitHub’s global 0–4 scale.
-- Empty days stay empty. The darkest squares are the top quartile of that user’s non-zero days.
-- Selecting a year that does not contain the current day jumps the selection to 31 Dec of that year, or to today for the current year.
-
-## Sharing
-
-Profile URLs are safe to send. They only encode a public username and optional date or year.
-
-- [git-cadence.grok.me/u/ravidsrk](https://git-cadence.grok.me/u/ravidsrk) — that user’s last 12 months, today selected
-- [git-cadence.grok.me/u/ravidsrk?d=2026-09-10](https://git-cadence.grok.me/u/ravidsrk?d=2026-09-10) — same profile, that day selected
-- [git-cadence.grok.me/u/ravidsrk?y=2025](https://git-cadence.grok.me/u/ravidsrk?y=2025) — calendar year 2025
-- [git-cadence.grok.me/u/ravidsrk/2025](https://git-cadence.grok.me/u/ravidsrk/2025) — year recap
-- [git-cadence.grok.me/compare/gaearon/yyx990803](https://git-cadence.grok.me/compare/gaearon/yyx990803) — two calendars
-- [git-cadence.grok.me/compare/gaearon/yyx990803?y=2025](https://git-cadence.grok.me/compare/gaearon/yyx990803?y=2025) — the same pair for 2025
-- [git-cadence.grok.me/board](https://git-cadence.grok.me/board) — biggest single day on the board
-- [git-cadence.grok.me/board?d=2026-09-14](https://git-cadence.grok.me/board?d=2026-09-14) — that calendar day only
-
-**Copy link** writes the current profile, day, and year to the clipboard. **Share** opens X, plus card / heatmap / CSV / badge / embed. Recap and Compare sit next to the loaded profile.
-
-Use ← → to move the selected day. Home and End jump to the ends of the range.
-
+- **`/board`:** Authoritative server-ranked leaderboard across `7D`, `30D`, `90D`, `12M`, single-day mode (`?d=YYYY-MM-DD`), and server-filtered language cohorts (`?c=rust`, `?c=typescript`, `?c=unknown`, etc.).
+- **`/compare`:** Side-by-side comparison plus your **private local watchlist** (browser `localStorage` only, JSON exportable) and evidence-based suggested nearby peers.
+- **`/coverage`:** Live index population, freshness percentiles, discovery channels, held-out recall benchmark, and unindexed-account lookup/submit.
+- **`/communities`:** Pilot opt-in community boards showing collective public activity.
+- **`/settings`:** Verify GitHub profile ownership (immutable GitHub ID) to request refreshes, submit corrections/appeals, suppress indexing, or subscribe to an opt-in weekly digest.

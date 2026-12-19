@@ -1,28 +1,34 @@
-# Data and privacy
+# Data, provenance, and privacy
 
-Cadence only reads public GitHub data. It does not sign in as you, store profiles on a server, or write anything back to GitHub.
+Cadence reads public GitHub data only and never asks visitors for private repository permissions. To power fast server-ranked leaderboards, daily rank-history snapshots, and outage-resilient README embeds, Cadence stores **public indexed profile metrics and snapshots** in PostgreSQL (and uses an embedded PGLite fallback for local development/preview).
 
-## Sources
+## Data sources and field-level provenance
 
-- **Profile** — GitHub users API
-- **Heatmap** — GitHub’s public contribution calendar HTML, with a public JSON mirror as fallback
-- **Commit log** — GitHub commit search for `author:{login} author-date:{day}`
-- Lookups are cached for a few minutes so repeat views of the same user and day stay snappy
-- Badge, heatmap SVG, share card, and JSON calendar are the same public graph at `/api/badge/{user}.svg`, `/api/heatmap/{user}.svg`, `/api/card/{user}.svg`, and `/api/calendar/{user}`
+Every stored observation carries explicit provenance metadata (`dataSource`, `visibilityScope`, `completeness`, `observedAt`, `metricVersion`):
 
-## What stays in this browser
+- **Batched GitHub GraphQL (`graphql` / `graphql-90d`)** — Primary indexer path hydrating daily contribution calendars, follower counts, immutable GitHub numeric `databaseId`, public repository primary languages, and typed totals (`totalCommitContributions`, `totalPullRequestContributions` [PRs opened], `totalPullRequestReviewContributions`, `totalIssueContributions`, `restrictedContributionsCount`).
+- **GitHub Contribution Calendar HTML (`html-calendar`) & JSON Mirror (`jogruber-mirror`)** — Fallback path when GraphQL is unavailable. Unavailable typed breakdowns are stored as `null` (never fabricated zeros) and never overwrite complete GraphQL totals already on file.
+- **Daily Commit & Merged PR Split** — Public GitHub search scoped to `is:public` / sanitized before caching so private repository names, commit messages, and PR titles never leak.
+- **Discovery Lanes (`query v2`)** — Multi-lane ClickHouse GH Archive public event stream (PRs, reviews, issues, single-repo specialists, general), checkpointed follower-stratified search (including sub-1,000 follower partitions), GitHub Trending, and organic lookups. Push events are used strictly as discovery signals, never equated with commit totals.
 
-On the home page only, the last username you loaded is saved in `localStorage` so a refresh can reopen it. Profile URLs do not need that. Clear site data and it is gone.
+## What stays strictly in this browser
 
-## Time zones
+- **Private watchlists (`/compare`)** are stored only in `localStorage` (`cadence:private-watchlist:v1`). They are never sent in shared URLs, public APIs, or telemetry.
+- **Recent profile shortcut & view preference** are stored in `localStorage`. Clear site data to remove them.
 
-Heatmap days follow GitHub’s contribution calendar. Commit search uses GitHub’s `author-date` as a UTC calendar day. A commit near midnight can land on different days in the two views. The hour strip converts authored timestamps to your local clock.
+## Telemetry and DNT
 
-## Limits
+Cadence uses a minimal, privacy-aware first-party event allowlist (`profile_view`, `day_inspect`, `compare_view`, `export_success`, `recap_view`) to measure activation and return baselines. It honors `DNT: 1` / `Sec-GPC: 1`, stores zero raw IPs, emails, tokens, commit text, or watchlist membership, and prunes events after 90 days.
 
-- Private repositories never appear in the commit log, even when they shade the heatmap.
-- The commit count includes public and private commits GitHub returns. Private commit messages are not listed. Search stops at 1,000.
-- GitHub rate limits unauthenticated traffic. If search is limited, the heatmap still tries to load.
-- Forks, bots, and unusual author emails can make search miss commits you still see on GitHub.
+## Ownership verification and persistent suppression
 
-Operators can set `GITHUB_TOKEN` (or `GH_TOKEN`) to raise GitHub rate limits. Cadence never asks a visitor for a token.
+Any developer can verify profile ownership at `/settings` (bound server-side to their immutable GitHub numeric `databaseId`, surviving username renames) to:
+- Request a bounded refresh
+- Appeal an automation classification or submit a data correction
+- **Suppress public indexing** — persists across all write paths and rediscovery lanes, removes the account from `/board` and `/api/v1/*`, and returns HTTP `410` (`no-store`) on public embed/badge endpoints.
+
+## Time zones and visibility limits
+
+- Heatmap days follow GitHub's contribution calendar; weekly recaps use ISO-8601 Mon–Sun UTC weeks.
+- Anonymous restricted counts appear on the contribution calendar only when a user enables GitHub's *"Include private contributions on my profile"* setting.
+- Public archives omit private repositories. Ranks apply strictly to the eligible indexed population observed at the stated timestamp and metric version.

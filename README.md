@@ -1,10 +1,10 @@
 # Cadence
 
-Public GitHub shipping calendar. Look up any user, click a day, share a permalink.
+Public GitHub shipping observatory. Inspect any public developer's 3D contribution skyline, 2D heatmap, transparent 4-Pillar Cadence Score (`v1`), Weekly Sustainable Rhythm, source-linked weekly recaps, contribution portfolio, and server-ranked leaderboard.
 
-**Live:** [git-cadence.grok.me](https://git-cadence.grok.me) · [ravidsrk](https://git-cadence.grok.me/u/ravidsrk) · [2026 recap](https://git-cadence.grok.me/u/ravidsrk/2026) · [Leaderboard](https://git-cadence.grok.me/board) · [Docs](https://git-cadence.grok.me/docs)
+**Live:** [git-cadence.grok.me](https://git-cadence.grok.me) · [ravidsrk](https://git-cadence.grok.me/u/ravidsrk) · [Weekly recap](https://git-cadence.grok.me/u/ravidsrk/week) · [Leaderboard](https://git-cadence.grok.me/board) · [Coverage](https://git-cadence.grok.me/coverage) · [Controls](https://git-cadence.grok.me/settings) · [Docs](https://git-cadence.grok.me/docs)
 
-README badge:
+README badge (live with ETag/304 & last-good fallback, or use the [static GitHub Actions template](./docs/templates/cadence-readme-action.yml)):
 
 ```md
 [![Cadence](https://git-cadence.grok.me/api/badge/ravidsrk.svg)](https://git-cadence.grok.me/u/ravidsrk)
@@ -12,26 +12,15 @@ README badge:
 
 ![Cadence dashboard](docs/screenshot.png)
 
-Cadence reads the public contribution graph and public commit search. Click a square to see the commits authored that day, plus weekday rhythm, streak, and consistency.
-
-Private work can still fill heatmap squares without appearing in the commit log.
-
-## Product docs
+## Product & Operations Docs
 
 - [Using Cadence](./docs/guide.md)
-- [Metrics](./docs/metrics.md)
-- [Data and privacy](./docs/data.md)
+- [Metrics & Methodology (`v1`)](./docs/metrics.md)
+- [Data, Provenance & Privacy](./docs/data.md)
 - [FAQ](./docs/faq.md)
-
-## Product planning
-
-- [Roadmap and delivery milestones](./ROADMAP.md)
-- [GitHub, X, and research-paper review — October 2026](./docs/research/2026-10-20-product-roadmap.md)
-- [Product context](./PRODUCT.md) and [design decisions](./DESIGN.md)
-
-The roadmap distinguishes implemented foundations from planned correctness, coverage, history, and weekly-use improvements. GitHub issue links and release gates live in the roadmap.
-
-The same docs are at [git-cadence.grok.me/docs](https://git-cadence.grok.me/docs).
+- [Production Operations Runbook](./docs/operations.md)
+- [Static README GitHub Actions Workflow](./docs/templates/cadence-readme-action.yml)
+- [Roadmap](./ROADMAP.md) · [Product Context](./PRODUCT.md) · [Design System](./DESIGN.md)
 
 ## Run locally
 
@@ -44,17 +33,19 @@ npm install
 npm run dev
 ```
 
-Optional: set `GITHUB_TOKEN` (or `GH_TOKEN`) to raise GitHub API rate limits. Copy `.env.example` if you want a local file — this project reads the variable from the environment.
+Copy `.env.example` for optional `GITHUB_TOKEN`, `CRON_SECRET`, `DATABASE_URL` (local dev/preview uses embedded PGLite automatically; production requires durable PostgreSQL).
 
 ```bash
 npm run typecheck
+npm run lint
 npm test
 npm run build
+node scripts/verify-vercel-output.mjs
 ```
 
 ## Stack
 
-TanStack Start, React 19, Tailwind v4, TanStack Query, Recharts.
+TanStack Start, React 19, Tailwind v4, TanStack Query, Recharts, PostgreSQL / PGLite, Nitro v3 (Vercel preset).
 
 ## License
 
