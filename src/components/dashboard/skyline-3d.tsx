@@ -1,14 +1,16 @@
 import {
+  useEffect,
   useMemo,
   useRef,
   useState,
+  type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent,
   type ReactNode,
   type TouchEvent,
 } from "react";
 import { format, parseISO } from "date-fns";
-import { Box, Eye, Layers, RotateCcw } from "lucide-react";
-import { heatmapGrid } from "@/lib/github/layout";
+import { Box, Eye, Layers, RotateCcw, Table2 } from "lucide-react";
+import { heatmapGrid, shiftDate } from "@/lib/github/layout";
 import { intensityLevelForCount } from "@/lib/github/stats";
 import type { DayCount } from "@/lib/github/types";
 import { cn } from "@/lib/utils";
@@ -61,14 +63,64 @@ export function Skyline3D({
   const { weeks, monthLabels } = useMemo(() => heatmapGrid(days), [days]);
   const [preset, setPreset] = useState<CameraPreset>("iso");
   const [hoveredDay, setHoveredDay] = useState<DayCount | null>(null);
+  const [showDataTable, setShowDataTable] = useState(false);
+  const [reducedMotion, setReducedMotion] = useState(false);
+  const [inView, setInView] = useState(true);
   const [yawOffset, setYawOffset] = useState(0);
   const [pitchOffset, setPitchOffset] = useState(0);
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<{
     startX: number;
     startY: number;
     baseYaw: number;
     basePitch: number;
   } | null>(null);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const mq = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+    if (mq) {
+      setReducedMotion(mq.matches);
+      const onChange = (e: MediaQueryListEvent) => setReducedMotion(e.matches);
+      mq.addEventListener?.("change", onChange);
+      return () => mq.removeEventListener?.("change", onChange);
+    }
+  }, []);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        const first = entries[0];
+        if (first) setInView(first.isIntersecting);
+      },
+      { threshold: 0.05 },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+
+  const selectedDayObj = useMemo(
+    () => (selectedDate ? days.find((d) => d.date === selectedDate) ?? null : null),
+    [days, selectedDate],
+  );
+
+  function handleSkylineKeyDown(e: ReactKeyboardEvent<SVGSVGElement>) {
+    if (!onSelect || days.length === 0) return;
+    const anchor = selectedDate ?? days[days.length - 1]?.date;
+    if (!anchor) return;
+    let nextIso: string | null = null;
+    if (e.key === "ArrowLeft") nextIso = shiftDate(days, anchor, -7);
+    else if (e.key === "ArrowRight") nextIso = shiftDate(days, anchor, 7);
+    else if (e.key === "ArrowUp") nextIso = shiftDate(days, anchor, -1);
+    else if (e.key === "ArrowDown") nextIso = shiftDate(days, anchor, 1);
+    else if (e.key === "Home") nextIso = days[0]?.date ?? null;
+    else if (e.key === "End") nextIso = days[days.length - 1]?.date ?? null;
+    if (!nextIso) return;
+    e.preventDefault();
+    onSelect(nextIso);
+  }
 
   const maxCount = useMemo(
     () => Math.max(1, ...days.map((d) => d.count)),
@@ -195,13 +247,21 @@ export function Skyline3D({
 
   return (
     <div
+      ref={containerRef}
       data-skyline-3d="true"
+      data-reduced-motion={reducedMotion ? "true" : "false"}
+      data-in-view={inView ? "true" : "false"}
       className="relative overflow-hidden rounded-2xl bg-[radial-gradient(ellipse_at_top,rgba(57,211,83,0.09),transparent_68%)] p-2 shadow-[var(--shadow-border)]"
     >
+      <div aria-live="polite" className="sr-only">
+        {selectedDayObj
+          ? `Selected ${formatDayTip(selectedDayObj)} (intensity L${intensityLevelForCount(selectedDayObj.count)})`
+          : "Use arrow keys on the 3D skyline to step through contribution days, or open the accessible data table."}
+      </div>
       {!compact ? (
         <div
           role="group"
-          aria-label="3D camera presets"
+          aria-label="3D camera presets and accessible summary"
           data-camera-presets="true"
           className="absolute top-2.5 left-2.5 z-10 flex flex-wrap items-center gap-1 rounded-xl bg-background/85 p-1 shadow-[var(--shadow-border)] backdrop-blur-sm"
         >
@@ -244,6 +304,21 @@ export function Skyline3D({
               </button>
             );
           })}
+          <button
+            type="button"
+            aria-pressed={showDataTable}
+            onClick={() => setShowDataTable((v) => !v)}
+            className={cn(
+              "inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 font-mono text-[11px] transition-colors",
+              showDataTable
+                ? "bg-accent/20 text-accent shadow-[var(--shadow-border)]"
+                : "text-muted-foreground hover:bg-secondary hover:text-foreground",
+            )}
+            title="Toggle accessible numeric table of active days"
+          >
+            <Table2 className="size-3" />
+            <span>Table</span>
+          </button>
           {yawOffset !== 0 || pitchOffset !== 0 ? (
             <button
               type="button"
@@ -263,19 +338,22 @@ export function Skyline3D({
 
       <svg
         viewBox={`${minX.toFixed(1)} ${minY.toFixed(1)} ${viewWidth.toFixed(1)} ${viewHeight.toFixed(1)}`}
-        className="h-auto max-h-[14rem] w-full cursor-grab touch-pan-y select-none active:cursor-grabbing sm:max-h-[16.5rem]"
-        onMouseDown={handleMouseDown}
-        onMouseMove={handleMouseMove}
+        tabIndex={onSelect ? 0 : undefined}
+        onKeyDown={handleSkylineKeyDown}
+        className="h-auto max-h-[14rem] w-full cursor-grab touch-pan-y select-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none active:cursor-grabbing sm:max-h-[16.5rem]"
+        onMouseDown={reducedMotion ? undefined : handleMouseDown}
+        onMouseMove={reducedMotion || !inView ? undefined : handleMouseMove}
         onMouseUp={handleMouseUp}
-        onTouchStart={handleTouchStart}
-        onTouchMove={handleTouchMove}
+        onTouchStart={reducedMotion ? undefined : handleTouchStart}
+        onTouchMove={reducedMotion || !inView ? undefined : handleTouchMove}
         onTouchEnd={handleTouchEnd}
         onMouseLeave={() => {
           handleMouseUp();
           setHoveredDay(null);
         }}
-        role="img"
-        aria-label="3D contribution skyline"
+        role="application"
+        aria-roledescription="interactive 3D contribution skyline"
+        aria-label="3D contribution skyline. Use arrow keys, Home, and End to select days."
       >
         <polygon
           points={poly([sTopNW, sTopNE, sTopSE, sTopSW])}
@@ -418,7 +496,56 @@ export function Skyline3D({
             className="size-2 shrink-0 rounded-full"
             style={{ backgroundColor: palette.beacon }}
           />
-          <span className="truncate">{formatDayTip(hoveredDay)}</span>
+          <span className="truncate">
+            L{intensityLevelForCount(hoveredDay.count)} · {formatDayTip(hoveredDay)}
+          </span>
+        </div>
+      ) : null}
+
+      {showDataTable && !compact ? (
+        <div className="mt-2 max-h-48 overflow-auto rounded-xl border border-border/60 bg-background/85 p-2.5 text-xs">
+          <table className="w-full text-left font-mono tabular-nums">
+            <caption className="mb-1.5 text-left font-sans text-xs font-medium text-muted-foreground">
+              Accessible daily values (recent active days — select a row to inspect)
+            </caption>
+            <thead className="border-b border-border/60 text-[11px] text-muted-foreground">
+              <tr>
+                <th className="py-1 pr-3">Date</th>
+                <th className="py-1 pr-3">Contributions</th>
+                <th className="py-1 pr-3">Intensity</th>
+                <th className="py-1">Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border/40">
+              {[...days]
+                .reverse()
+                .filter((d) => d.count > 0)
+                .slice(0, 28)
+                .map((d) => (
+                  <tr
+                    key={d.date}
+                    className={cn(d.date === selectedDate && "bg-accent/10 text-accent")}
+                  >
+                    <td className="py-1 pr-3">{d.date}</td>
+                    <td className="py-1 pr-3">{d.count}</td>
+                    <td className="py-1 pr-3">L{intensityLevelForCount(d.count)}</td>
+                    <td className="py-1">
+                      {onSelect ? (
+                        <button
+                          type="button"
+                          onClick={() => onSelect(d.date)}
+                          className="font-sans text-xs text-accent hover:underline"
+                        >
+                          Select
+                        </button>
+                      ) : (
+                        "—"
+                      )}
+                    </td>
+                  </tr>
+                ))}
+            </tbody>
+          </table>
         </div>
       ) : null}
     </div>

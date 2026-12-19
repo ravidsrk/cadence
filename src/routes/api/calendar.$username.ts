@@ -1,7 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { apiErrorStatus, jsonResponse, parseYearParam } from "@/lib/github/http";
+import { jsonResponse, parseYearParam } from "@/lib/github/http";
 import { todayIso } from "@/lib/github/load";
-import { isGithubFnError } from "@/lib/github/types";
 import { normalizeUsername } from "@/lib/github/username";
 
 export const Route = createFileRoute("/api/calendar/$username")({
@@ -10,28 +9,50 @@ export const Route = createFileRoute("/api/calendar/$username")({
       GET: async ({ params, request }) => {
         const username = normalizeUsername(params.username);
         if (!username) {
-          return jsonResponse({ error: "Invalid username" }, 400);
+          return jsonResponse({ error: "Invalid username" }, 400, 0);
         }
-        const year = parseYearParam(new URL(request.url).searchParams.get("year"));
-        const { fetchCalendar } = await import("@/lib/github/fetch.server");
-        const calendar = await fetchCalendar({
+        const url = new URL(request.url);
+        const year = parseYearParam(url.searchParams.get("year"));
+        const snapshotDate = url.searchParams.get("snapshot");
+        const { loadCalendarForEmbed } = await import(
+          "@/lib/github/embed-delivery.server"
+        );
+        const result = await loadCalendarForEmbed({
           username,
           today: todayIso(),
           year,
+          snapshotDate,
         });
-        if (isGithubFnError(calendar)) {
+        if (!result.ok) {
           return jsonResponse(
-            { error: calendar.error, code: calendar.code },
-            apiErrorStatus(calendar.code),
+            { error: result.error, code: result.code },
+            result.status,
+            0,
           );
         }
-        return jsonResponse({
-          username: calendar.profile.login,
-          profile: calendar.profile,
-          range: calendar.range,
-          stats: calendar.stats,
-          days: calendar.days,
-        });
+        return jsonResponse(
+          {
+            username: result.calendar.profile.login,
+            profile: result.calendar.profile,
+            range: result.calendar.range,
+            stats: result.calendar.stats,
+            days: result.calendar.days,
+            provenance: {
+              dataSource: result.calendar.provenance?.dataSource ?? "unknown",
+              visibilityScope:
+                result.calendar.provenance?.visibilityScope ?? "unknown",
+              completeness:
+                result.calendar.provenance?.completeness ?? "calendar-only",
+              observedAt: result.observedAt,
+              metricVersion: result.metricVersion,
+              stale: result.stale,
+              snapshotDate: result.snapshotDate,
+            },
+          },
+          200,
+          result.stale ? 60 : 180,
+          { request },
+        );
       },
     },
   },

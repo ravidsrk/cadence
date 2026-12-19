@@ -152,13 +152,24 @@ export function ExportMenu({
             </>
           ) : null}
           <Action
-            label="3D Share card (PNG)"
+            label="3D Share card (PNG · 1200×630)"
             onClick={() =>
               downloadSvgAsPng(
-                shareCardSvg(calendar, { view: "3d" }),
+                shareCardSvg(calendar, { view: "3d", format: "landscape" }),
                 `${login}-cadence-3d.png`,
                 1200,
                 630,
+              )
+            }
+          />
+          <Action
+            label="Square Share card (PNG · 1080×1080)"
+            onClick={() =>
+              downloadSvgAsPng(
+                shareCardSvg(calendar, { view: "3d", format: "square" }),
+                `${login}-cadence-square.png`,
+                1080,
+                1080,
               )
             }
           />
@@ -168,7 +179,7 @@ export function ExportMenu({
               downloadText(
                 `${login}-cadence-3d.svg`,
                 "image/svg+xml",
-                shareCardSvg(calendar, { view: "3d" }),
+                shareCardSvg(calendar, { view: "3d", format: "landscape" }),
               )
             }
           />
