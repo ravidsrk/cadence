@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import { getRequestHeaders } from "@tanstack/react-start/server";
@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   EyeOff,
   Mail,
+  MessageSquarePlus,
   RefreshCw,
   ShieldCheck,
   Sparkles,
@@ -14,6 +15,7 @@ import { z } from "zod";
 import { AppHeader } from "@/components/dashboard/site-nav";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { isTelemetryOptedOut, setTelemetryOptOut } from "@/lib/analytics/client";
 import { todayIso } from "@/lib/github/load";
 import { isGithubFnError } from "@/lib/github/types";
 import { buildWeeklyRecap } from "@/lib/github/weekly-recap";
@@ -176,6 +178,26 @@ const verifyDigestFn = createServerFn({ method: "POST" })
     return verifyDigestSubscription(data.token);
   });
 
+const submitFeedbackFn = createServerFn({ method: "POST" })
+  .validator((data: unknown) =>
+    z
+      .object({
+        roleBand: z.string().max(48),
+        helpful: z.boolean(),
+        preferredSurface: z.string().max(48),
+        themes: z.array(z.string().max(48)).max(8),
+        interviewConsent: z.boolean(),
+        note: z.string().max(600).optional(),
+      })
+      .parse(data),
+  )
+  .handler(async ({ data }) => {
+    const { submitMaintainerFeedback } = await import(
+      "@/lib/analytics/telemetry.server"
+    );
+    return submitMaintainerFeedback(data);
+  });
+
 export const Route = createFileRoute("/settings")({
   validateSearch: (search: Record<string, unknown>): { username?: string } => {
     const username =
@@ -238,6 +260,47 @@ function SettingsPage() {
     unsubscribeToken: string;
     verified: boolean;
   } | null>(null);
+
+  // Voluntary feedback & privacy preference state (#24, #25)
+  const [telemetryOptOut, setTelemetryOptOutState] = useState(false);
+  const [fbRole, setFbRole] = useState("multi-repo-maintainer");
+  const [fbSurface, setFbSurface] = useState("weekly_recap");
+  const [fbHelpful, setFbHelpful] = useState(true);
+  const [fbThemes, setFbThemes] = useState<string[]>(["review_recognition"]);
+  const [fbConsent, setFbConsent] = useState(false);
+  const [fbNote, setFbNote] = useState("");
+  const [fbMsg, setFbMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    setTelemetryOptOutState(isTelemetryOptedOut());
+  }, []);
+
+  function toggleTheme(theme: string) {
+    setFbThemes((prev) =>
+      prev.includes(theme) ? prev.filter((t) => t !== theme) : [...prev, theme],
+    );
+  }
+
+  async function onSubmitFeedback(e: FormEvent) {
+    e.preventDefault();
+    setFbMsg(null);
+    const res = await submitFeedbackFn({
+      data: {
+        roleBand: fbRole,
+        helpful: fbHelpful,
+        preferredSurface: fbSurface,
+        themes: fbThemes,
+        interviewConsent: fbConsent,
+        note: fbNote || undefined,
+      },
+    });
+    if (res.ok) {
+      setFbNote("");
+      setFbMsg(
+        "Thank you — your anonymized feedback was recorded (no email, IP, or username stored).",
+      );
+    }
+  }
   const [digestMsg, setDigestMsg] = useState<string | null>(null);
 
   async function onStartChallenge(e: FormEvent) {
@@ -676,6 +739,147 @@ function SettingsPage() {
           ) : null}
         </section>
       </div>
+
+      {/* Voluntary Maintainer Feedback, Study Consent & Telemetry Controls (#24, #25) */}
+      <section className="rounded-2xl bg-card p-5 shadow-[var(--shadow-border)] sm:p-6">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div>
+            <h2 className="flex items-center gap-2 font-display text-xl font-bold tracking-tight">
+              <MessageSquarePlus className="size-5 text-accent" />
+              Voluntary feedback &amp; privacy controls
+            </h2>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Share anonymized product feedback or opt into the maintainer research
+              study (#25). Cadence honors browser Do-Not-Track / GPC automatically
+              and retains aggregate funnel counters for 90 days only.
+            </p>
+          </div>
+          <label className="inline-flex shrink-0 items-center gap-2 rounded-lg bg-secondary/60 px-3 py-2 text-xs text-foreground">
+            <input
+              type="checkbox"
+              checked={telemetryOptOut}
+              onChange={(e) => {
+                const next = e.target.checked;
+                setTelemetryOptOutState(next);
+                setTelemetryOptOut(next);
+              }}
+            />
+            Opt out of anonymous funnel counters
+          </label>
+        </div>
+
+        <form onSubmit={onSubmitFeedback} className="mt-4 space-y-3">
+          <div className="grid gap-3 sm:grid-cols-3">
+            <label className="space-y-1 text-xs text-muted-foreground">
+              <span>Role band</span>
+              <select
+                value={fbRole}
+                onChange={(e) => setFbRole(e.target.value)}
+                className="w-full rounded-lg border border-border bg-secondary px-2.5 py-2 text-xs text-foreground"
+              >
+                <option value="single-repo-maintainer">Single-repo maintainer</option>
+                <option value="multi-repo-maintainer">Multi-repo maintainer</option>
+                <option value="reviewer-heavy">Reviewer-heavy contributor</option>
+                <option value="individual-engineer">Individual engineer</option>
+                <option value="community-organizer">Community organizer</option>
+              </select>
+            </label>
+            <label className="space-y-1 text-xs text-muted-foreground">
+              <span>Most useful surface</span>
+              <select
+                value={fbSurface}
+                onChange={(e) => setFbSurface(e.target.value)}
+                className="w-full rounded-lg border border-border bg-secondary px-2.5 py-2 text-xs text-foreground"
+              >
+                <option value="profile">Profile calendar &amp; portfolio</option>
+                <option value="skyline_3d">3D contribution skyline</option>
+                <option value="weekly_recap">Weekly recap</option>
+                <option value="leaderboard">Cohort leaderboard</option>
+                <option value="compare_watchlist">Compare &amp; private watchlist</option>
+                <option value="readme_embeds">Durable README embeds</option>
+              </select>
+            </label>
+            <div className="space-y-1 text-xs text-muted-foreground">
+              <span>Was Cadence useful today?</span>
+              <div className="flex gap-2 pt-0.5">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={fbHelpful ? "default" : "outline"}
+                  onClick={() => setFbHelpful(true)}
+                >
+                  Yes, useful
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={!fbHelpful ? "default" : "outline"}
+                  onClick={() => setFbHelpful(false)}
+                >
+                  Not yet
+                </Button>
+              </div>
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <p className="text-xs text-muted-foreground">
+              Topics relevant to your workflow (optional):
+            </p>
+            <div className="flex flex-wrap gap-2 text-xs">
+              {[
+                ["card_reliability", "README card reliability"],
+                ["private_count_confusion", "Private count clarity"],
+                ["review_recognition", "Code review recognition"],
+                ["streak_pressure", "Weekly vs daily streak"],
+                ["weekly_recap_value", "Weekly recap usefulness"],
+                ["watchlist_value", "Private watchlists"],
+                ["counter_evidence", "Skeptical / not needed"],
+              ].map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => toggleTheme(id)}
+                  className={
+                    fbThemes.includes(id)
+                      ? "rounded-full bg-accent/15 px-3 py-1 font-medium text-accent ring-1 ring-accent/40"
+                      : "rounded-full bg-secondary px-3 py-1 text-muted-foreground hover:text-foreground"
+                  }
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <textarea
+            value={fbNote}
+            onChange={(e) => setFbNote(e.target.value)}
+            rows={2}
+            maxLength={600}
+            placeholder="Optional anonymized note (emails and tokens are automatically stripped)..."
+            className="w-full rounded-lg border border-border bg-secondary px-3 py-2 text-xs text-foreground placeholder:text-muted-foreground"
+          />
+
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <label className="inline-flex items-center gap-2 text-xs text-muted-foreground">
+              <input
+                type="checkbox"
+                checked={fbConsent}
+                onChange={(e) => setFbConsent(e.target.checked)}
+              />
+              I consent to anonymized theme inclusion in Cadence&apos;s #25 maintainer study
+            </label>
+            <Button type="submit" size="sm">
+              Submit voluntary feedback
+            </Button>
+          </div>
+
+          {fbMsg ? (
+            <p className="text-xs font-medium text-accent">{fbMsg}</p>
+          ) : null}
+        </form>
+      </section>
     </div>
   );
 }

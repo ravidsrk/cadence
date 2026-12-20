@@ -589,10 +589,16 @@ export function buildBatchedUserQuery(logins: string[]): string {
   }`;
 }
 
+/**
+ * Lightweight GraphQL Search discovery query (#10).
+ * Uses `first: 100` without inline `contributionsCollection` so each GraphQL
+ * search page returns up to 100 candidates in <1s instead of timing out on
+ * heavy accounts at 10 users/page; full calendars are hydrated in Stage 2.
+ */
 export function buildFollowerSweepQuery(): string {
   return `query Sweep($query: String!, $cursor: String) {
     rateLimit { cost remaining resetAt }
-    search(type: USER, query: $query, first: 10, after: $cursor) {
+    search(type: USER, query: $query, first: 100, after: $cursor) {
       userCount
       pageInfo { endCursor hasNextPage }
       nodes {
@@ -600,10 +606,7 @@ export function buildFollowerSweepQuery(): string {
           databaseId
           login
           followers { totalCount }
-          contributionsCollection {
-            totalCommitContributions
-            contributionCalendar { totalContributions }
-          }
+          repositories(privacy: PUBLIC) { totalCount }
         }
       }
     }
@@ -620,6 +623,7 @@ type GqlUserNode = {
   bio?: string | null;
   followers?: { totalCount?: number };
   repositories?: {
+    totalCount?: number;
     nodes?: Array<{
       stargazerCount?: number;
       primaryLanguage?: { name?: string | null } | null;
@@ -803,15 +807,25 @@ export function parseFollowerSweepPage(body: unknown): {
   for (const node of nodes) {
     if (!node?.login || isKnownAutomationLogin(node.login)) continue;
     const total =
-      node.contributionsCollection?.contributionCalendar?.totalContributions ?? 0;
+      node.contributionsCollection?.contributionCalendar?.totalContributions ?? null;
     const followers = node.followers?.totalCount ?? 0;
+    const publicRepos = node.repositories?.totalCount ?? 0;
+    const boost =
+      total !== null
+        ? Math.min(250, Math.round(Math.log10(1 + total) * 60))
+        : Math.min(
+            200,
+            Math.round(Math.log10(1 + followers) * 30 + Math.log10(1 + publicRepos) * 20),
+          );
     candidates.push({
       username: node.login,
       source: "followers",
       githubUserId: typeof node.databaseId === "number" ? node.databaseId : null,
-      priority:
-        SOURCE_PRIORITY.followers + Math.min(250, Math.round(Math.log10(1 + total) * 60)),
-      signals: { followers, total12m: total },
+      priority: SOURCE_PRIORITY.followers + boost,
+      signals: {
+        followers,
+        ...(total !== null ? { total12m: total } : { publicRepos }),
+      },
     });
   }
   return {
