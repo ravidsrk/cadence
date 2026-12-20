@@ -36,18 +36,21 @@ import {
 import { fetchCalendar, githubGraphql, hasGithubToken } from "./fetch.server";
 import {
   buildBatchedUserQuery,
+  buildEcosystemMaintainersQuery,
   buildFollowerSweepQuery,
   chunkDateRange,
   CLICKHOUSE_LANES,
   clickHouseCandidate,
   computeIndexedMetrics,
   DISCOVERY_QUERY_VERSION,
+  ECOSYSTEM_REPO_LANGUAGES,
   followerPartitionToQuery,
   hydratedToCalendar,
   INITIAL_FOLLOWER_PARTITIONS,
   mergeHydratedChunks,
   parseBatchedResponse,
   parseClickHouseRows,
+  parseEcosystemMaintainersPage,
   parseFollowerSweepPage,
   parseGqlUserNode,
   rollingYearRange,
@@ -796,6 +799,127 @@ export async function discoverFollowerSweep(pagesPerBucket = 2): Promise<Candida
     pagesPerRun: pagesPerBucket * 6,
   });
   return res.candidates;
+}
+
+/**
+ * Channel 2b: checkpointed language-stratified starred OSS repository
+ * maintainer discovery (#10, #11). Captures single-repo owners and recent
+ * human committers of org-owned repositories across TypeScript, Python, Rust,
+ * Go, C, and JavaScript regardless of follower count.
+ */
+export async function discoverEcosystemMaintainersCheckpointed(
+  sql: Sql,
+  opts?: {
+    pagesPerLanguage?: number;
+    languages?: readonly string[];
+    signal?: AbortSignal;
+    usageDate?: string;
+  },
+): Promise<{
+  candidates: Candidate[];
+  byLanguage: Record<string, number>;
+  errors: string[];
+}> {
+  if (!hasGithubToken()) {
+    return { candidates: [], byLanguage: {}, errors: [] };
+  }
+  const usageDate = opts?.usageDate ?? todayIso();
+  const budgetOk = await canCallProviderForBackground(sql, "github-graphql", usageDate);
+  if (!budgetOk.allowed) {
+    return {
+      candidates: [],
+      byLanguage: {},
+      errors: [`ecosystem-repo skipped: ${budgetOk.reason}`],
+    };
+  }
+
+  const languages = opts?.languages ?? ECOSYSTEM_REPO_LANGUAGES;
+  const pagesPerLang = Math.max(1, Math.min(5, opts?.pagesPerLanguage ?? 1));
+  const query = buildEcosystemMaintainersQuery();
+
+  const existing = await sql<CheckpointRow>`
+    select lane, partition_key, cursor, watermark, query_version, state_json, items_discovered
+    from discovery_checkpoints
+    where lane = 'ecosystem-repo'
+  `.catch(() => []);
+  const byLangCursor = new Map(existing.map((r) => [r.partition_key, r.cursor]));
+
+  const candidates: Candidate[] = [];
+  const byLanguage: Record<string, number> = {};
+  const errors: string[] = [];
+
+  for (const lang of languages) {
+    if (opts?.signal?.aborted) break;
+    const allowed = await canCallProviderForBackground(sql, "github-graphql", usageDate);
+    if (!allowed.allowed) break;
+
+    let cursor = byLangCursor.get(lang) ?? null;
+    let langCount = 0;
+
+    for (let p = 0; p < pagesPerLang; p++) {
+      if (opts?.signal?.aborted) break;
+      const res = await githubGraphql(
+        query,
+        {
+          query: `language:${lang} stars:>1500 is:public archived:false sort:stars-desc`,
+          cursor,
+        },
+        15_000,
+        opts?.signal,
+      );
+
+      if (res.status === 403 || res.status === 429) {
+        const retryAt = new Date(
+          Date.now() + (res.retryAfterSec ?? 60) * 1000,
+        ).toISOString();
+        await updateRateLimitState(sql, {
+          provider: "github-graphql",
+          remaining: res.rateRemaining,
+          resetAt: res.rateResetAt,
+          retryAfterAt: retryAt,
+        });
+        errors.push(`ecosystem-repo (${lang}) rate limited (${res.status})`);
+        byLanguage[lang] = langCount;
+        return { candidates, byLanguage, errors };
+      }
+
+      const parsed = parseEcosystemMaintainersPage(res.body, lang);
+      await recordProviderUsage(sql, {
+        usageDate,
+        provider: "github-graphql",
+        requests: 1,
+        costPoints: parsed.rateCost ?? 1,
+        errors: res.status >= 400 ? 1 : 0,
+        latencyMs: res.latencyMs,
+      });
+      if (parsed.rateRemaining !== null) {
+        await updateRateLimitState(sql, {
+          provider: "github-graphql",
+          remaining: parsed.rateRemaining,
+          resetAt: parsed.rateResetAt,
+          succeeded: true,
+        });
+      }
+
+      candidates.push(...parsed.candidates);
+      langCount += parsed.candidates.length;
+      const nextCursor = parsed.hasNextPage ? parsed.endCursor : null;
+      await saveCheckpoint(sql, {
+        lane: "ecosystem-repo",
+        partitionKey: lang,
+        cursor: nextCursor,
+        itemsDiscovered: parsed.candidates.length,
+        stateJson: { language: lang, completedCycle: !parsed.hasNextPage },
+        lastError: null,
+      });
+      if (!parsed.hasNextPage || !nextCursor) break;
+      cursor = nextCursor;
+    }
+
+    byLanguage[lang] = langCount;
+  }
+
+  return { candidates, byLanguage, errors };
 }
 
 /** Channel 3: trending developers + trending-repo owners with daily treg spend cap (#7). */
@@ -2065,6 +2189,18 @@ async function runIndexerOnce(input?: {
           stats.discovered.followers = fol.candidates.length;
           stats.errors.push(...fol.errors);
           stats.enqueued += await enqueueCandidates(sql, fol.candidates);
+        }
+
+        // Lane 2b: language-stratified starred OSS repository maintainers
+        if (!discoveryAbort.signal.aborted) {
+          const eco = await discoverEcosystemMaintainersCheckpointed(sql, {
+            pagesPerLanguage: 1,
+            signal: discoveryAbort.signal,
+            usageDate: today,
+          });
+          stats.discovered.ecosystemRepos = eco.candidates.length;
+          stats.errors.push(...eco.errors);
+          stats.enqueued += await enqueueCandidates(sql, eco.candidates);
         }
 
         // Lane 3: trending developers + repos (subject to daily treg spend cap)
