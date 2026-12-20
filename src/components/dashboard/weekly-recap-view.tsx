@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { Link } from "@tanstack/react-router";
 import {
   ArrowLeft,
@@ -13,6 +14,7 @@ import {
 } from "lucide-react";
 import { AppHeader } from "./site-nav";
 import { Button } from "@/components/ui/button";
+import { trackEvent } from "@/lib/analytics/client";
 import { downloadText } from "@/lib/github/download";
 import { isoWeekInfo } from "@/lib/github/methodology";
 import {
@@ -45,6 +47,14 @@ export function WeeklyRecapView({
     ? "/u/$username/week"
     : "/$username/week";
   const maxDay = Math.max(1, ...recap.period.days.map((d) => d.count));
+
+  useEffect(() => {
+    trackEvent(
+      "recap_view",
+      { surface: "weekly_recap", window: "7d" },
+      { dedupeKey: `recap_view:${recap.period.weekKey}`, dedupeMs: 30_000 },
+    );
+  }, [recap.period.weekKey]);
 
   return (
     <div className="mx-auto flex min-h-screen max-w-6xl flex-col gap-5 px-3.5 py-4 sm:gap-6 sm:px-6 sm:py-8">

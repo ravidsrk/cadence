@@ -842,26 +842,73 @@ test("M1–M4 PGLite integration: queue refresh, atomic leases, 250-profile mult
   assert.equal(pilotStatus.deliveriesSent, 1);
 
   /* ---------------------------------------------------------------- */
-  /* #24: Privacy-aware funnel baseline & retention pruning           */
+  /* #24 & #25: Privacy-aware funnel, cohorts, voluntary feedback,    */
+  /*            PII scrubbing, & retention pruning                    */
   /* ---------------------------------------------------------------- */
   const now1 = new Date();
   const yesterday = new Date(now1.getTime() - 24 * 60 * 60_000);
+  const sess1 = telemetryServer.sessionHashFromRequestHeaders(
+    { "x-real-ip": "198.51.100.10", "user-agent": "Mozilla/5.0 Test" },
+    yesterday,
+  );
+  const sess1NextDay = telemetryServer.sessionHashFromRequestHeaders(
+    { "x-real-ip": "198.51.100.10", "user-agent": "Mozilla/5.0 Test" },
+    now1,
+  );
+  // Same 30-day cohort bucket preserves returning-session measurement across days
+  if (yesterday.toISOString().slice(0, 7) === now1.toISOString().slice(0, 7)) {
+    assert.equal(sess1, sess1NextDay);
+  }
   await telemetryServer.recordTelemetryEvent(
-    { eventName: "profile_view", sessionHash: "sess-1", route: "/ravidsrk", now: yesterday },
+    {
+      eventName: "profile_view",
+      sessionHash: "sess-1",
+      route: "/ravidsrk",
+      metadata: { acquisitionCohort: "github" },
+      now: yesterday,
+    },
     sql,
   );
   await telemetryServer.recordTelemetryEvent(
-    { eventName: "day_inspect", sessionHash: "sess-1", route: "/ravidsrk", now: yesterday },
+    {
+      eventName: "day_inspect",
+      sessionHash: "sess-1",
+      route: "/ravidsrk",
+      metadata: { acquisitionCohort: "github" },
+      now: yesterday,
+    },
     sql,
   );
   await telemetryServer.recordTelemetryEvent(
-    { eventName: "export_success", sessionHash: "sess-1", route: "/ravidsrk", metadata: { format: "svg", email: "drop@me.com" }, now: now1 },
+    {
+      eventName: "export_success",
+      sessionHash: "sess-1",
+      route: "/ravidsrk",
+      metadata: { format: "svg", acquisitionCohort: "github", email: "drop@me.com" },
+      now: now1,
+    },
     sql,
   );
   await telemetryServer.recordTelemetryEvent(
     { eventName: "profile_view", sessionHash: "sess-2", route: "/antfu", now: now1 },
     sql,
   );
+
+  const fb = await telemetryServer.submitMaintainerFeedback(
+    {
+      roleBand: "multi-repo-maintainer",
+      helpful: true,
+      preferredSurface: "weekly_recap",
+      themes: ["review_recognition", "card_reliability"],
+      interviewConsent: true,
+      note: "Love static embeds; contact me@example.com or ghp_secret12345678",
+    },
+    sql,
+  );
+  assert.equal(fb.ok, true);
+  const fbRows = await sql`select note from maintainer_feedback where id = ${fb.id}`;
+  assert.ok(!fbRows[0].note.includes("me@example.com"), "Email must be scrubbed from feedback notes");
+  assert.ok(!fbRows[0].note.includes("ghp_secret12345678"), "Tokens must be scrubbed from feedback notes");
 
   const funnel = await telemetryServer.computeFunnelBaseline({
     windowDays: 14,
@@ -872,4 +919,11 @@ test("M1–M4 PGLite integration: queue refresh, atomic leases, 250-profile mult
   assert.equal(funnel.activatedSessions, 1);
   assert.equal(funnel.returningSessions, 1);
   assert.equal(funnel.exportSuccessCount, 1);
+  assert.equal(funnel.acquisitionCohorts.github, 1);
+  assert.equal(funnel.missingness.sessionsWithoutAcquisitionCohort, 1);
+  assert.equal(funnel.consentAndRetention.honorsDnt, true);
+  assert.equal(funnel.consentAndRetention.piiCollected, false);
+  assert.equal(funnel.voluntaryFeedback.totalSubmissions, 1);
+  assert.equal(funnel.voluntaryFeedback.optedInInterviewCount, 1);
+  assert.equal(funnel.voluntaryFeedback.themes.review_recognition, 1);
 });

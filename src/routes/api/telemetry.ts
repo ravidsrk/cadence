@@ -1,12 +1,13 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { isAllowedEventName } from "@/lib/analytics/events";
 import { jsonResponse } from "@/lib/github/http";
-import { hashClientFromHeaders } from "@/lib/github/jobs.server";
 
 /**
  * Privacy-aware first-party telemetry ingest (#24).
- * Honors Do-Not-Track (`DNT: 1`), rejects disallowed event names, and stores
- * zero PII, raw IPs, tokens, emails, commit messages, or watchlist membership.
+ * Honors Do-Not-Track (`DNT: 1`) and Global Privacy Control (`Sec-GPC: 1`),
+ * rejects disallowed event names, uses a 30-day rotating anonymous session hash
+ * so multi-day return rates can be measured without long-lived tracking IDs,
+ * and stores zero PII, raw IPs, tokens, emails, commit messages, or watchlists.
  */
 export const Route = createFileRoute("/api/telemetry")({
   server: {
@@ -23,10 +24,10 @@ export const Route = createFileRoute("/api/telemetry")({
         if (!body || !isAllowedEventName(body.eventName)) {
           return jsonResponse({ error: "Unsupported telemetry event." }, 400, 0);
         }
-        const { recordTelemetryEvent } = await import(
+        const { recordTelemetryEvent, sessionHashFromRequestHeaders } = await import(
           "@/lib/analytics/telemetry.server"
         );
-        const sessionHash = hashClientFromHeaders(request.headers);
+        const sessionHash = sessionHashFromRequestHeaders(request.headers);
         await recordTelemetryEvent({
           eventName: body.eventName,
           sessionHash,

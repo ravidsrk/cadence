@@ -21,13 +21,24 @@ export const ALLOWED_TELEMETRY_EVENTS = [
 
 export type TelemetryEventName = (typeof ALLOWED_TELEMETRY_EVENTS)[number];
 
+export type AcquisitionCohort =
+  | "direct"
+  | "github"
+  | "search"
+  | "social"
+  | "other";
+
 const ALLOWED_META_KEYS = new Set([
   "surface",
   "window",
   "format",
   "view",
   "cohort",
+  "acquisitionCohort",
   "helpful",
+  "roleBand",
+  "theme",
+  "consent",
   "retentionDays",
 ]);
 
@@ -42,6 +53,49 @@ export function isAllowedEventName(raw: unknown): raw is TelemetryEventName {
     typeof raw === "string" &&
     (ALLOWED_TELEMETRY_EVENTS as readonly string[]).includes(raw)
   );
+}
+
+/**
+ * Derive a coarse acquisition cohort from referrer hostname only (never stores
+ * full referrer URLs, query parameters, or tokens).
+ */
+export function classifyReferrerCohort(
+  referrer: string | null | undefined,
+  currentHost?: string | null,
+): AcquisitionCohort {
+  if (!referrer || !referrer.trim()) return "direct";
+  try {
+    const host = new URL(referrer).hostname.toLowerCase();
+    if (currentHost && host === currentHost.toLowerCase()) return "direct";
+    if (host === "github.com" || host.endsWith(".github.com") || host.endsWith(".github.io")) {
+      return "github";
+    }
+    if (
+      host.includes("google.") ||
+      host.includes("bing.com") ||
+      host.includes("duckduckgo.com") ||
+      host.includes("kagi.com") ||
+      host.includes("search.brave.com")
+    ) {
+      return "search";
+    }
+    if (
+      host === "x.com" ||
+      host.endsWith(".x.com") ||
+      host === "twitter.com" ||
+      host === "t.co" ||
+      host.includes("bsky.app") ||
+      host.includes("mastodon.") ||
+      host.includes("news.ycombinator.com") ||
+      host.includes("reddit.com") ||
+      host.includes("linkedin.com")
+    ) {
+      return "social";
+    }
+    return "other";
+  } catch {
+    return "other";
+  }
 }
 
 /**
@@ -60,7 +114,7 @@ export function sanitizeTelemetryMetadata(
     } else if (typeof v === "string") {
       const cleaned = v.trim().slice(0, 64);
       // Reject emails, bearer tokens, or URLs with credentials
-      if (/@/.test(cleaned) || /ghp_|github_pat_|bearer\s/i.test(cleaned)) {
+      if (/@/.test(cleaned) || /ghp_|github_pat_|bearer\s|https?:\/\//i.test(cleaned)) {
         continue;
       }
       out[k] = cleaned;
@@ -74,11 +128,17 @@ export function sanitizeTelemetryRoute(raw: string | undefined | null): string |
   // Normalize dynamic profile paths so visitor browsing history is aggregated by surface type
   const path = raw.split("?", 1)[0]?.trim().slice(0, 120) ?? "";
   if (!path.startsWith("/")) return null;
-  if (path === "/" || path.startsWith("/board") || path.startsWith("/docs") || path.startsWith("/coverage") || path.startsWith("/communities") || path.startsWith("/settings")) {
+  if (
+    path === "/" ||
+    path.startsWith("/board") ||
+    path.startsWith("/docs") ||
+    path.startsWith("/coverage") ||
+    path.startsWith("/communities") ||
+    path.startsWith("/settings")
+  ) {
     return path;
   }
   if (path.startsWith("/compare")) return "/compare";
   if (path.endsWith("/week")) return "/:username/week";
-  if (/^\/(?:u\/)?[^/]+\/\d{4}$/.test(path)) return "/:username/:year";
   return "/:username";
 }
