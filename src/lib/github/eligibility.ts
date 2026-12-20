@@ -51,6 +51,8 @@ const KNOWN_BOT_EXACT = new Set([
   "stale",
   "depfu",
   "pyup-bot",
+  "copilot",
+  "copilot-swe-agent",
   "web-flow",
   "ghost",
 ]);

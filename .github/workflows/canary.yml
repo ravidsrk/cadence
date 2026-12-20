@@ -7,6 +7,14 @@ on:
         description: "Staging/production Cadence base URL"
         required: true
         default: "https://git-cadence.grok.me"
+      require_postgres:
+        description: "Assert durable Neon PostgreSQL storage (fail if ephemeral PGLite)"
+        type: boolean
+        default: true
+      run_capped_drain:
+        description: "Trigger one bounded 45s drain (requires CRON_SECRET)"
+        type: boolean
+        default: false
 
 jobs:
   canary:
@@ -21,35 +29,18 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Verify unauthenticated cron rejects with 401
+      - name: Run full live deployment & contract verification
         env:
           TARGET_URL: ${{ inputs.target_url }}
-        run: |
-          code=$(curl -s -o /dev/null -w "%{http_code}" "${TARGET_URL}/api/cron/index-board?status=1")
-          echo "Unauthenticated cron HTTP status: ${code}"
-          test "${code}" -eq 401
-
-      - name: Verify public APIs, coverage, and canonical reserved routes
-        env:
-          TARGET_URL: ${{ inputs.target_url }}
-        run: |
-          curl -fsSL "${TARGET_URL}/api/v1/leaderboard?limit=5" | head -c 300
-          echo ""
-          curl -fsSL "${TARGET_URL}/api/coverage" | head -c 300
-          echo ""
-          code=$(curl -s -o /dev/null -w "%{http_code}" "${TARGET_URL}/u/board")
-          echo "/u/board HTTP status: ${code}"
-          test "${code}" -lt 500
-
-      - name: Optional capped drain check (when CRON_SECRET is configured)
-        env:
-          TARGET_URL: ${{ inputs.target_url }}
+          REQUIRE_POSTGRES: ${{ inputs.require_postgres }}
+          RUN_CAPPED_DRAIN: ${{ inputs.run_capped_drain }}
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
-          if [ -z "${CRON_SECRET}" ]; then
-            echo "CRON_SECRET secret is not set; skipping authenticated drain check."
-            exit 0
+          args=("${TARGET_URL}")
+          if [ "${REQUIRE_POSTGRES}" = "true" ]; then
+            args+=("--require-postgres")
           fi
-          curl -fsSL -X POST \
-            -H "Authorization: Bearer ${CRON_SECRET}" \
-            "${TARGET_URL}/api/cron/index-board?mode=drain&processLimit=8&budgetMs=45000"
+          if [ "${RUN_CAPPED_DRAIN}" = "true" ] && [ -n "${CRON_SECRET}" ]; then
+            args+=("--run-capped-drain")
+          fi
+          node scripts/verify-deployment.mjs "${args[@]}"
