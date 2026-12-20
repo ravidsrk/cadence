@@ -27,14 +27,16 @@ import {
 import { assignLevels, computeStats } from "./stats.ts";
 import type { CalendarPayload, DayCount, GithubProfile } from "./types.ts";
 
-export const DISCOVERY_QUERY_VERSION = "v2";
+export const DISCOVERY_QUERY_VERSION = "v3";
 
 export type CandidateSource =
   | "clickhouse"
+  | "clickhouse-maintainers"
   | "clickhouse-prs"
   | "clickhouse-reviews"
   | "clickhouse-issues"
   | "clickhouse-single-repo"
+  | "ecosystem-repo"
   | "followers"
   | "trending"
   | "trending-repo"
@@ -57,10 +59,12 @@ export const SOURCE_PRIORITY: Record<CandidateSource, number> = {
   organic: 800,
   refresh: 700,
   clickhouse: 600,
+  "clickhouse-maintainers": 630,
   "clickhouse-prs": 620,
   "clickhouse-reviews": 610,
   "clickhouse-issues": 580,
   "clickhouse-single-repo": 560,
+  "ecosystem-repo": 550,
   trending: 500,
   "trending-repo": 450,
   followers: 300,
@@ -159,6 +163,7 @@ export function clickHouseCandidate(
  */
 export type ClickHouseLaneDef = {
   id:
+    | "clickhouse-maintainers"
     | "clickhouse-prs"
     | "clickhouse-reviews"
     | "clickhouse-issues"
@@ -183,16 +188,52 @@ FROM github.events
 WHERE file_time >= now() - INTERVAL 30 DAY
   AND event_type IN ('PushEvent', 'PullRequestEvent', 'PullRequestReviewEvent', 'IssuesEvent')
   AND NOT endsWith(lower(actor_login), '[bot]')
+  AND lower(actor_login) != 'copilot'
 GROUP BY actor_login`;
 
 export const CLICKHOUSE_LANES: readonly ClickHouseLaneDef[] = [
+  {
+    id: "clickhouse-maintainers",
+    label: "Active maintainers of starred OSS repositories (90d)",
+    defaultLimit: 300,
+    buildSql: (limit) => `
+WITH starred_repos AS (
+  SELECT repo_name, count() AS stars
+  FROM github.events
+  WHERE file_time >= now() - INTERVAL 90 DAY
+    AND event_type = 'WatchEvent'
+  GROUP BY repo_name
+  HAVING stars >= 8
+)
+SELECT
+  e.actor_login AS actor_login,
+  countIf(e.event_type = 'PushEvent') AS pushes,
+  countIf(e.event_type = 'PullRequestEvent' AND e.action = 'opened') AS prs_opened,
+  countIf(e.event_type = 'PullRequestReviewEvent') AS pr_reviews,
+  countIf(e.event_type = 'IssuesEvent' AND e.action = 'opened') AS issues_opened,
+  uniqExact(e.repo_name) AS distinct_repos,
+  uniqExact(toDate(e.file_time)) AS active_days,
+  max(e.file_time) AS last_event_at
+FROM github.events e
+INNER JOIN starred_repos sr ON sr.repo_name = e.repo_name
+WHERE e.file_time >= now() - INTERVAL 90 DAY
+  AND e.event_type IN ('PushEvent', 'PullRequestEvent', 'PullRequestReviewEvent', 'IssuesEvent')
+  AND NOT endsWith(lower(e.actor_login), '[bot]')
+  AND lower(e.actor_login) != 'copilot'
+GROUP BY e.actor_login
+HAVING active_days >= 3
+   AND (prs_opened + pr_reviews + issues_opened + pushes) >= 5
+   AND (prs_opened + pr_reviews + pushes) <= 5000
+ORDER BY sum(sr.stars) DESC, active_days DESC
+LIMIT ${Math.min(1000, Math.max(1, limit))}`,
+  },
   {
     id: "clickhouse-prs",
     label: "Active PR authors",
     defaultLimit: 250,
     buildSql: (limit) =>
       `${CH_BASE_SELECT}
-HAVING prs_opened >= 5 AND active_days >= 5
+HAVING prs_opened BETWEEN 5 AND 400 AND active_days >= 5
 ORDER BY prs_opened DESC, active_days DESC
 LIMIT ${Math.min(1000, Math.max(1, limit))}`,
   },
@@ -202,7 +243,7 @@ LIMIT ${Math.min(1000, Math.max(1, limit))}`,
     defaultLimit: 200,
     buildSql: (limit) =>
       `${CH_BASE_SELECT}
-HAVING pr_reviews >= 5 AND active_days >= 4
+HAVING pr_reviews BETWEEN 5 AND 600 AND active_days >= 4
 ORDER BY pr_reviews DESC, distinct_repos DESC
 LIMIT ${Math.min(1000, Math.max(1, limit))}`,
   },
@@ -212,7 +253,7 @@ LIMIT ${Math.min(1000, Math.max(1, limit))}`,
     defaultLimit: 150,
     buildSql: (limit) =>
       `${CH_BASE_SELECT}
-HAVING issues_opened >= 5 AND active_days >= 4
+HAVING issues_opened BETWEEN 5 AND 400 AND active_days >= 4
 ORDER BY issues_opened DESC, active_days DESC
 LIMIT ${Math.min(1000, Math.max(1, limit))}`,
   },
@@ -225,6 +266,7 @@ LIMIT ${Math.min(1000, Math.max(1, limit))}`,
 HAVING distinct_repos BETWEEN 1 AND 2
    AND active_days >= 10
    AND (pushes >= 15 OR prs_opened >= 3)
+   AND pushes <= 3000
 ORDER BY active_days DESC, (prs_opened * 3 + pr_reviews * 2 + least(pushes, 200)) DESC
 LIMIT ${Math.min(1000, Math.max(1, limit))}`,
   },
@@ -234,7 +276,7 @@ LIMIT ${Math.min(1000, Math.max(1, limit))}`,
     defaultLimit: 250,
     buildSql: (limit) =>
       `${CH_BASE_SELECT}
-HAVING distinct_repos >= 3 AND active_days >= 10 AND (prs_opened + pr_reviews + issues_opened) >= 8
+HAVING distinct_repos >= 3 AND active_days >= 10 AND (prs_opened + pr_reviews + issues_opened) BETWEEN 8 AND 1000
 ORDER BY (prs_opened * 3 + pr_reviews * 2 + issues_opened + least(pushes, 400)) DESC
 LIMIT ${Math.min(1000, Math.max(1, limit))}`,
   },
@@ -831,6 +873,147 @@ export function parseFollowerSweepPage(body: unknown): {
   return {
     candidates,
     userCount: typeof search?.userCount === "number" ? search.userCount : candidates.length,
+    endCursor: pageInfo.endCursor ?? null,
+    hasNextPage: Boolean(pageInfo.hasNextPage),
+    rateCost: rate?.cost ?? null,
+    rateRemaining: rate?.remaining ?? null,
+    rateResetAt: rate?.resetAt ?? null,
+  };
+}
+
+export const ECOSYSTEM_REPO_LANGUAGES = [
+  "typescript",
+  "python",
+  "rust",
+  "go",
+  "c",
+  "javascript",
+] as const;
+
+/**
+ * Language-stratified starred OSS repository maintainer search (#10, #11).
+ * Discovers personal repository owners AND recent human committers of
+ * organization-owned OSS repositories, catching single-repo and lower-follower
+ * specialists that pure follower sweeps miss.
+ */
+export function buildEcosystemMaintainersQuery(): string {
+  return `query EcosystemRepos($query: String!, $cursor: String) {
+    rateLimit { cost remaining resetAt }
+    search(type: REPOSITORY, query: $query, first: 35, after: $cursor) {
+      repositoryCount
+      pageInfo { endCursor hasNextPage }
+      nodes {
+        ... on Repository {
+          nameWithOwner
+          stargazerCount
+          owner {
+            __typename
+            login
+            ... on User { databaseId }
+          }
+          defaultBranchRef {
+            target {
+              ... on Commit {
+                history(first: 8) {
+                  nodes {
+                    author {
+                      user {
+                        databaseId
+                        login
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }`;
+}
+
+export function parseEcosystemMaintainersPage(
+  body: unknown,
+  language: string,
+): {
+  candidates: Candidate[];
+  endCursor: string | null;
+  hasNextPage: boolean;
+  rateCost: number | null;
+  rateRemaining: number | null;
+  rateResetAt: string | null;
+} {
+  const data =
+    body && typeof body === "object"
+      ? ((body as { data?: Record<string, unknown> }).data ?? null)
+      : null;
+  const search = (data?.search ?? null) as Record<string, unknown> | null;
+  const rate = data?.rateLimit as
+    | { cost?: number; remaining?: number; resetAt?: string }
+    | undefined;
+  const pageInfo = (search?.pageInfo ?? {}) as {
+    endCursor?: string;
+    hasNextPage?: boolean;
+  };
+  const nodes = Array.isArray(search?.nodes) ? search!.nodes : [];
+  const seen = new Map<string, Candidate>();
+
+  const addHandle = (
+    login: string | undefined,
+    databaseId: number | null | undefined,
+    stars: number,
+    repoName: string,
+    isOwner: boolean,
+  ) => {
+    if (!login || isKnownAutomationLogin(login)) return;
+    const key = login.toLowerCase();
+    const boost = Math.min(180, Math.round(Math.log10(1 + stars) * 35)) + (isOwner ? 25 : 0);
+    const priority = SOURCE_PRIORITY["ecosystem-repo"] + boost;
+    const prev = seen.get(key);
+    if (!prev || priority > prev.priority) {
+      seen.set(key, {
+        username: login,
+        source: "ecosystem-repo",
+        githubUserId: typeof databaseId === "number" ? databaseId : null,
+        priority,
+        signals: { language, repoStars: stars, repo: repoName },
+      });
+    }
+  };
+
+  for (const raw of nodes) {
+    if (!raw || typeof raw !== "object") continue;
+    const repo = raw as {
+      nameWithOwner?: string;
+      stargazerCount?: number;
+      owner?: { __typename?: string; login?: string; databaseId?: number | null };
+      defaultBranchRef?: {
+        target?: {
+          history?: {
+            nodes?: Array<{
+              author?: { user?: { databaseId?: number | null; login?: string } | null } | null;
+            }>;
+          };
+        };
+      };
+    };
+    const stars = Number(repo.stargazerCount ?? 0);
+    const repoName = repo.nameWithOwner ?? language;
+    if (repo.owner?.__typename === "User" && repo.owner.login) {
+      addHandle(repo.owner.login, repo.owner.databaseId, stars, repoName, true);
+    }
+    const commits = repo.defaultBranchRef?.target?.history?.nodes ?? [];
+    for (const c of commits) {
+      const u = c?.author?.user;
+      if (u?.login) {
+        addHandle(u.login, u.databaseId, stars, repoName, false);
+      }
+    }
+  }
+
+  return {
+    candidates: [...seen.values()],
     endCursor: pageInfo.endCursor ?? null,
     hasNextPage: Boolean(pageInfo.hasNextPage),
     rateCost: rate?.cost ?? null,
