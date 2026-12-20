@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import { CheckCircle2, Clock, Database, Search, ShieldCheck, XCircle } from "lucide-react";
@@ -6,6 +6,7 @@ import { z } from "zod";
 import { AppHeader } from "@/components/dashboard/site-nav";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { trackEvent } from "@/lib/analytics/client";
 import { addBoard } from "@/lib/github/api";
 import { SITE_ORIGIN } from "@/lib/site";
 import { profileRoute } from "@/lib/github/username";
@@ -54,6 +55,10 @@ function CoveragePage() {
   > | null>(null);
   const [lookupPending, setLookupPending] = useState(false);
   const [submitMessage, setSubmitMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    trackEvent("coverage_view", { surface: "coverage" }, { dedupeKey: "coverage_view", dedupeMs: 30_000 });
+  }, []);
 
   async function onLookup(e: FormEvent) {
     e.preventDefault();

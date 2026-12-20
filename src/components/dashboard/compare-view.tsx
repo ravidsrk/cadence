@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ArrowLeftRight, GitCompareArrows, Trophy } from "lucide-react";
+import { trackEvent } from "@/lib/analytics/client";
 import { boardEntryFromCalendar, classifyTier } from "@/lib/github/board";
 import { compareDelta } from "@/lib/github/compare";
 import {
@@ -206,6 +207,16 @@ export function CompareView({
   const rangeLabel = year ? String(year) : "Last 12 months";
   const leftOk = !isGithubFnError(left);
   const rightOk = !isGithubFnError(right);
+
+  useEffect(() => {
+    if (leftOk && rightOk) {
+      trackEvent(
+        "compare_view",
+        { surface: "compare", window: year ? String(year) : "12m" },
+        { dedupeKey: `compare_view:${a.toLowerCase()}:${b.toLowerCase()}:${year ?? "12m"}`, dedupeMs: 30_000 },
+      );
+    }
+  }, [a, b, leftOk, rightOk, year]);
   const leftConsistency = leftOk ? consistency(left.days).activeRatio : 0;
   const rightConsistency = rightOk ? consistency(right.days).activeRatio : 0;
   const leftBoard = leftOk
