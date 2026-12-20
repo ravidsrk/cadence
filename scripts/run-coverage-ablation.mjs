@@ -119,6 +119,31 @@ try {
     console.log(`[ablation] followers: raw=${res.candidates.length} unique=${set.size} partitions=${res.partitionsVisited} (${ms}ms)`);
   }
 
+  // 2b. Language-stratified starred OSS repository maintainers (2 pages per language)
+  {
+    const t0 = performance.now();
+    const res = await indexerServer.discoverEcosystemMaintainersCheckpointed(sql, {
+      pagesPerLanguage: 2,
+      signal: AbortSignal.timeout(35_000),
+    });
+    const ms = Math.round(performance.now() - t0);
+    const set = new Map();
+    for (const c of res.candidates) set.set(c.username.toLowerCase(), { source: "ecosystem-repo" });
+    byChannel.set("ecosystem", set);
+    const langSummary = Object.entries(res.byLanguage || {})
+      .map(([k, v]) => `${k}=${v}`)
+      .join(", ");
+    channelResults.push({
+      id: "ecosystem",
+      label: "Starred OSS Repository Maintainers (6 languages, owners + committers)",
+      rawCount: res.candidates.length,
+      uniqueCount: set.size,
+      elapsedMs: ms,
+      notes: res.errors?.length ? `${langSummary}; errors: ${res.errors.join("; ")}` : langSummary,
+    });
+    console.log(`[ablation] ecosystem: raw=${res.candidates.length} unique=${set.size} (${ms}ms) ${langSummary}`);
+  }
+
   // 3. GitHub Trending (treg or HTML fallback; bounded 20s signal)
   {
     const t0 = performance.now();
@@ -176,11 +201,12 @@ try {
 
   const evaluatedAt = new Date().toISOString();
   const ablations = [
-    { name: "ClickHouse 5-lanes only", keys: ["clickhouse"] },
+    { name: "ClickHouse 6-lanes only (incl. starred OSS maintainers)", keys: ["clickhouse"] },
     { name: "Follower sweep only (12 pages @ 100/page)", keys: ["followers"] },
+    { name: "Starred OSS repo maintainers only (6 languages, 2 pages/lang)", keys: ["ecosystem"] },
     { name: "Trending only", keys: ["trending"] },
-    { name: "Organic discovery combined (ClickHouse + Followers + Trending, NO seeds)", keys: ["clickhouse", "followers", "trending"] },
-    { name: "Full multi-source index (All channels incl. bootstrap seeds)", keys: ["clickhouse", "followers", "trending", "seeds"] },
+    { name: "Organic discovery combined (ClickHouse + Followers + Ecosystem Repos + Trending, NO seeds)", keys: ["clickhouse", "followers", "ecosystem", "trending"] },
+    { name: "Full multi-source index (All channels incl. bootstrap seeds)", keys: ["clickhouse", "followers", "ecosystem", "trending", "seeds"] },
   ].map((ab) => {
     const u = unionMaps(ab.keys);
     const heldOut = evaluateRecallBenchmark({

@@ -11,6 +11,7 @@ import { assessEligibility, isKnownAutomationLogin } from "./eligibility.ts";
 import {
   CLICKHOUSE_LANES,
   INITIAL_FOLLOWER_PARTITIONS,
+  parseEcosystemMaintainersPage,
   splitFollowerPartition,
 } from "./indexer.ts";
 import {
@@ -215,6 +216,8 @@ describe("Calibrated eligibility confusion matrix (#15)", () => {
     assert.ok(precision >= 0.99, `Expected >=99% precision, got ${precision}`);
     assert.equal(isKnownAutomationLogin("talbot"), false);
     assert.equal(isKnownAutomationLogin("dependabot[bot]"), true);
+    assert.equal(isKnownAutomationLogin("Copilot"), true);
+    assert.equal(isKnownAutomationLogin("copilot-swe-agent"), true);
 
     // Operator overrides always win
     const humanOverride = assessEligibility({
@@ -264,14 +267,65 @@ describe("Discovery partition splitting & multi-lane ClickHouse (#10)", () => {
     );
   });
 
-  it("declares independent ClickHouse lanes including reviewers and single-repo specialists", () => {
+  it("declares independent ClickHouse lanes including starred maintainers, reviewers, and single-repo specialists", () => {
     const ids = CLICKHOUSE_LANES.map((l) => l.id);
+    assert.ok(ids.includes("clickhouse-maintainers"));
     assert.ok(ids.includes("clickhouse-prs"));
     assert.ok(ids.includes("clickhouse-reviews"));
     assert.ok(ids.includes("clickhouse-issues"));
     assert.ok(ids.includes("clickhouse-single-repo"));
     const singleRepoSql = CLICKHOUSE_LANES.find((l) => l.id === "clickhouse-single-repo")!.buildSql(100);
     assert.match(singleRepoSql, /distinct_repos BETWEEN 1 AND 2/);
+  });
+
+  it("extracts personal single-repo owners and org committers from starred ecosystem repos while dropping bots", () => {
+    const parsed = parseEcosystemMaintainersPage(
+      {
+        data: {
+          rateLimit: { cost: 1, remaining: 4990, resetAt: "2026-12-20T09:00:00Z" },
+          search: {
+            pageInfo: { endCursor: "cur-2", hasNextPage: true },
+            nodes: [
+              {
+                nameWithOwner: "dominikh/go-tools",
+                stargazerCount: 6400,
+                owner: { __typename: "User", login: "dominikh", databaseId: 39825 },
+                defaultBranchRef: {
+                  target: {
+                    history: {
+                      nodes: [
+                        { author: { user: { databaseId: 39825, login: "dominikh" } } },
+                        { author: { user: { databaseId: 1, login: "dependabot[bot]" } } },
+                      ],
+                    },
+                  },
+                },
+              },
+              {
+                nameWithOwner: "astral-sh/ruff",
+                stargazerCount: 38000,
+                owner: { __typename: "Organization", login: "astral-sh" },
+                defaultBranchRef: {
+                  target: {
+                    history: {
+                      nodes: [
+                        { author: { user: { databaseId: 1309177, login: "charliermarsh" } } },
+                        { author: { user: { databaseId: 2, login: "Copilot" } } },
+                      ],
+                    },
+                  },
+                },
+              },
+            ],
+          },
+        },
+      },
+      "rust",
+    );
+    const logins = parsed.candidates.map((c) => c.username);
+    assert.deepEqual(logins.sort(), ["charliermarsh", "dominikh"]);
+    assert.equal(parsed.endCursor, "cur-2");
+    assert.equal(parsed.hasNextPage, true);
   });
 });
 
