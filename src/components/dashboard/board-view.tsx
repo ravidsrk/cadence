@@ -23,6 +23,7 @@ import {
   Users,
   X,
 } from "lucide-react";
+import { trackEvent } from "@/lib/analytics/client";
 import {
   addBoard,
   discoverTrending,
@@ -156,6 +157,18 @@ export function BoardView({
   const [hasMore, setHasMore] = useState(initialHasMore);
   const [nextCursor, setNextCursor] = useState<string | null>(initialNextCursor);
   const [loadingMore, setLoadingMore] = useState(false);
+
+  useEffect(() => {
+    trackEvent(
+      "board_view",
+      {
+        surface: "board",
+        window: windowFromUrl ?? "12m",
+        ...(cohortFromUrl ? { cohort: cohortFromUrl } : {}),
+      },
+      { dedupeKey: `board_view:${windowFromUrl ?? "12m"}:${cohortFromUrl ?? "all"}`, dedupeMs: 30_000 },
+    );
+  }, [cohortFromUrl, windowFromUrl]);
 
   useEffect(() => {
     setEntries(initialEntries);

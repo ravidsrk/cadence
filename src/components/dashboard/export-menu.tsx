@@ -9,6 +9,7 @@ import {
   Smartphone,
   Sparkles,
 } from "lucide-react";
+import { trackEvent } from "@/lib/analytics/client";
 import { calendarCsv, calendarJson } from "@/lib/github/csv";
 import {
   downloadSvgAsPng,
@@ -65,6 +66,7 @@ export function ExportMenu({
       window.prompt("Copy this", value);
     }
     setCopied(label);
+    trackEvent("export_success", { format: label, surface: "profile" }, { dedupeKey: `export:${label}`, dedupeMs: 2_000 });
     window.setTimeout(() => setCopied(null), 1600);
   }
 
@@ -89,6 +91,7 @@ export function ExportMenu({
               icon={<Link2 className="size-3.5 text-accent" />}
               onClick={async () => {
                 await onCopyLink();
+                trackEvent("export_success", { format: "link", surface: "profile" }, { dedupeKey: "export:link", dedupeMs: 2_000 });
                 setCopied("link");
                 window.setTimeout(() => setCopied(null), 1600);
               }}
@@ -153,69 +156,76 @@ export function ExportMenu({
           ) : null}
           <Action
             label="3D Share card (PNG · 1200×630)"
-            onClick={() =>
+            onClick={() => {
+              trackEvent("export_success", { format: "png-landscape", surface: "profile" }, { dedupeKey: "export:png-landscape", dedupeMs: 2_000 });
               downloadSvgAsPng(
                 shareCardSvg(calendar, { view: "3d", format: "landscape" }),
                 `${login}-cadence-3d.png`,
                 1200,
                 630,
-              )
-            }
+              );
+            }}
           />
           <Action
             label="Square Share card (PNG · 1080×1080)"
-            onClick={() =>
+            onClick={() => {
+              trackEvent("export_success", { format: "png-square", surface: "profile" }, { dedupeKey: "export:png-square", dedupeMs: 2_000 });
               downloadSvgAsPng(
                 shareCardSvg(calendar, { view: "3d", format: "square" }),
                 `${login}-cadence-square.png`,
                 1080,
                 1080,
-              )
-            }
+              );
+            }}
           />
           <Action
             label="3D Share card (SVG)"
-            onClick={() =>
+            onClick={() => {
+              trackEvent("export_success", { format: "svg-card", surface: "profile" }, { dedupeKey: "export:svg-card", dedupeMs: 2_000 });
               downloadText(
                 `${login}-cadence-3d.svg`,
                 "image/svg+xml",
                 shareCardSvg(calendar, { view: "3d", format: "landscape" }),
-              )
-            }
+              );
+            }}
           />
           <Action
             label="3D Skyline (SVG)"
-            onClick={() =>
+            onClick={() => {
+              trackEvent("export_success", { format: "svg-skyline", surface: "profile" }, { dedupeKey: "export:svg-skyline", dedupeMs: 2_000 });
               downloadText(
                 `${login}-skyline-3d.svg`,
                 "image/svg+xml",
                 skylineSvg(calendar.days),
-              )
-            }
+              );
+            }}
           />
           <Action
             label="2D Heatmap (SVG)"
-            onClick={() =>
+            onClick={() => {
+              trackEvent("export_success", { format: "svg-heatmap", surface: "profile" }, { dedupeKey: "export:svg-heatmap", dedupeMs: 2_000 });
               downloadText(
                 `${login}-heatmap.svg`,
                 "image/svg+xml",
                 heatmapSvg(calendar.days),
-              )
-            }
+              );
+            }}
           />
           <Action
             label="Calendar CSV"
-            onClick={() =>
+            onClick={() => {
+              trackEvent("export_success", { format: "csv", surface: "profile" }, { dedupeKey: "export:csv", dedupeMs: 2_000 });
               downloadText(
                 `${login}-cadence.csv`,
                 "text/csv",
                 calendarCsv(calendar.days),
-              )
-            }
+              );
+            }}
           />
           <Action
             label="Calendar JSON"
-            onClick={() =>
+            onClick={() => {
+              trackEvent("export_success", { format: "json", surface: "profile" }, { dedupeKey: "export:json", dedupeMs: 2_000 });
               downloadText(
                 `${login}-cadence.json`,
                 "application/json",
@@ -224,8 +234,8 @@ export function ExportMenu({
                   range: calendar.range,
                   days: calendar.days,
                 }),
-              )
-            }
+              );
+            }}
           />
           <Action
             label={copied === "badge" ? "Copied badge" : "Copy README badge"}

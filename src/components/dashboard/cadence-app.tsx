@@ -27,6 +27,7 @@ import {
   UserX,
   X,
 } from "lucide-react";
+import { trackEvent } from "@/lib/analytics/client";
 import { addBoard, getCalendar, getDayCommits } from "@/lib/github/api";
 import {
   boardEntryFromCalendar,
@@ -249,6 +250,11 @@ export function CadenceApp({
       saveCachedProfileSummary(liveCalendar);
       saveClientStaleCalendar(liveCalendar.profile.login, year, liveCalendar);
       setClientStaleFallback(null);
+      trackEvent(
+        "profile_view",
+        { view: viewMode, surface: "profile" },
+        { dedupeKey: `profile_view:${liveCalendar.profile.login.toLowerCase()}:${year ?? "12m"}`, dedupeMs: 30_000 },
+      );
       try {
         localStorage.setItem(STORAGE_KEY, liveCalendar.profile.login);
       } catch {
@@ -286,7 +292,7 @@ export function CadenceApp({
     } else {
       setClientStaleFallback(null);
     }
-  }, [calendarError, liveCalendar, routeUsername, username, year]);
+  }, [calendarError, liveCalendar, routeUsername, username, viewMode, year]);
 
   const [hydrated, setHydrated] = useState(false);
   useEffect(() => {
@@ -450,6 +456,11 @@ export function CadenceApp({
     (iso: string) => {
       if (iso > today) return;
       setSelectedDate(iso);
+      trackEvent(
+        "day_inspect",
+        { view: viewMode, surface: "profile" },
+        { dedupeKey: `day_inspect:${iso}`, dedupeMs: 10_000 },
+      );
       if (year && Number(iso.slice(0, 4)) !== year) {
         setYear(Number(iso.slice(0, 4)));
         syncUrl(iso, Number(iso.slice(0, 4)), viewMode);
